@@ -77,8 +77,15 @@ export function renderCanonicalFinalReportMd(input: {
       ];
 
   const lines: string[] = [
-    '# Final QA Report',
+    model.meta.quickCheck ? '# QUICK CHECK — not a full QA run' : '# Final QA Report',
     '',
+    ...(model.meta.quickCheck
+      ? [
+          '> **QUICK CHECK — not a full run.** This is not complete testing.',
+          '> Not tested: Firefox and WebKit (NOT_TESTED: --fast quick check runs Chromium only). Retest (NOT_TESTED: --fast does not re-run failures).',
+          '',
+        ]
+      : []),
     `**Verdict:** ${verdict}`,
     `**Release recommendation:** ${model.releaseRecommendation.decision}`,
     `**Generated:** ${input.generatedAt}`,

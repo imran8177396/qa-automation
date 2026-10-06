@@ -273,6 +273,11 @@ export function generateEnterpriseHtml(
     <section class="cover">
       <h1>${escapeHtml(model.meta.reportTitle)}</h1>
       <h2>${escapeHtml(model.meta.projectName)}</h2>
+      ${
+        model.meta.quickCheck
+          ? `<div class="status-banner conditional">QUICK CHECK — not a full run. Not tested: Firefox and WebKit (${escapeHtml('--fast quick check runs Chromium only')}). Retest (${escapeHtml('--fast does not re-run failures')}).</div>`
+          : ''
+      }
       ${model.meta.pendingReview ? `<div class="status-banner conditional">PENDING REVIEW — reviewer is unset. This report is not approved.</div>` : ''}
       <p>Report timezone: ${escapeHtml(model.meta.timezone)}</p>
       ${t(

@@ -3,6 +3,7 @@ import path from 'path';
 import { PATHS } from '../paths';
 import { loadConfig } from '../load-config';
 import { resolvePlaywrightBrowsers } from '../playwright-browsers';
+import { isFastMode, quickCheckNotTestedLines } from '../../orchestrator/fast-mode';
 import { reconcileSummary, writeSummaryFile, type SummaryFile } from './reconcile-summary';
 import { findBrokenLinks } from '../../discovery/broken-links';
 import type { DiscoveryResult } from '../../discovery/types';
@@ -166,6 +167,8 @@ export interface EnterpriseReportModel {
     executionId: string;
     overallStatus: QaStatus;
     generatedAt: string;
+    /** True only for an explicit `--fast` quick check. */
+    quickCheck: boolean;
   };
   provenance: RunProvenance;
   signOff: ReportSignOff;
@@ -1677,6 +1680,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
   }
 
   const pendingReview = isReviewerUnset(reportExtras.signOff);
+  const quickCheck = isFastMode() || /(?:^|\s)--fast(?:\s|$)/.test(orchestratorRaw?.command ?? '');
   writeSummaryFile({
     ...summary,
     provenance,
@@ -1685,10 +1689,12 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
 
   return {
     meta: {
-      reportTitle: 'QA TEST EXECUTION REPORT',
+      reportTitle: quickCheck ? 'QUICK CHECK — not a full QA run' : 'QA TEST EXECUTION REPORT',
       projectName: config.project.name,
       applicationName,
-      testingPhase: 'Full qa:all automation cycle (discover → execute → analyze → report)',
+      testingPhase: quickCheck
+        ? `Quick check (--fast), not a complete run. ${quickCheckNotTestedLines().join(' ')}`
+        : 'Full qa:all automation cycle (discover → execute → analyze → report)',
       environment: `Public website — ${config.urls.website}`,
       reportVersion: '1.1',
       executionDate: toIsoOffset(executionDate),
@@ -1702,6 +1708,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       executionId: loadExecutionIdentity()?.executionId ?? NOT_AVAILABLE,
       overallStatus,
       generatedAt,
+      quickCheck,
     },
     provenance,
     signOff: reportExtras.signOff,

@@ -23,6 +23,7 @@ import {
   resolveOrchestratorUrl,
   stripWebsiteTargetArgs,
 } from './orchestrator/resolve-url';
+import { renderQuickCheckNotice, renderRunQaLastRunText, syncFastModeEnv } from './orchestrator/fast-mode';
 import { buildStages } from './orchestrator/stages';
 import {
   formatOrchestratorStalenessBanner,
@@ -138,13 +139,18 @@ export function decideWrapperExitCode(input: {
 
 function printEndSummary(input: {
   url: string;
+  fast: boolean;
   reconciled: ReconciledOrchestratorSummary;
   original: OrchestratorSummary | null;
   pipelineExit: number;
   wrapperExit: WrapperExitCode;
 }): void {
-  const { reconciled, original, url, wrapperExit } = input;
-  printBanner('QA RUN COMPLETE — SUMMARY');
+  const { reconciled, original, url, wrapperExit, fast } = input;
+  printBanner(fast ? 'QUICK CHECK COMPLETE — NOT A FULL RUN' : 'QA RUN COMPLETE — SUMMARY');
+  if (fast) {
+    console.log(renderQuickCheckNotice());
+    console.log('');
+  }
   console.log(`Target URL:        ${url || '(none)'}`);
   console.log(`Overall verdict:   ${reconciled.overallStatus}`);
   console.log(
@@ -183,17 +189,39 @@ function printEndSummary(input: {
   console.log('');
   console.log('Exit codes: 0 = pipeline completed (verdict not FAIL), 1 = pipeline incomplete, 2 = pipeline completed but verdict FAIL');
   console.log(`This run exit: ${wrapperExit}`);
+  if (fast) {
+    console.log('This was a QUICK CHECK, not a full run.');
+  }
   if (original?.exitCode != null) {
     console.log(`(qa:all process exit was ${input.pipelineExit}; quality gate / stage FAIL does not hide results)`);
   }
+  const lastRunPath = path.join(PATHS.reports.summary, 'run-qa-last-run.txt');
+  fs.mkdirSync(PATHS.reports.summary, { recursive: true });
+  fs.writeFileSync(
+    lastRunPath,
+    renderRunQaLastRunText({
+      url: url || '',
+      fast,
+      overall: String(reconciled.overallStatus ?? ''),
+      wrapperExit,
+    }),
+    'utf8'
+  );
+  console.log(`  Last-run note:       ${lastRunPath}`);
   console.log('');
 }
 
 export async function runQaFull(argv: string[] = process.argv.slice(2)): Promise<WrapperExitCode> {
   process.chdir(PATHS.root);
   applyQaRuntimeEnv(process.env);
+  const fast = parseOrchestratorCli(argv).fast;
+  syncFastModeEnv(fast, process.env);
 
-  printBanner('ONE-COMMAND FULL QA RUN');
+  printBanner(fast ? 'QUICK CHECK — NOT A FULL RUN' : 'ONE-COMMAND FULL QA RUN');
+  if (fast) {
+    console.log(renderQuickCheckNotice());
+    console.log('');
+  }
   console.log(`Project root: ${PATHS.root}`);
 
   const npm = resolveNpmCommand();
@@ -264,6 +292,7 @@ export async function runQaFull(argv: string[] = process.argv.slice(2)): Promise
 
   printEndSummary({
     url: reconciled.url || url,
+    fast,
     reconciled,
     original,
     pipelineExit: qaAllExit,

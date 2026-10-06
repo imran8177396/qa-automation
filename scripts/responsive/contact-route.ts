@@ -36,7 +36,7 @@ export function normalizeContactPath(value: string): string {
 
 function looksLikeContactPath(path: string): boolean {
   const leaf = normalizeContactPath(path).split('/').pop() ?? '';
-  return /^contact([\W_-].*)?$/i.test(leaf);
+  return /^contact([-_.].*|us)?$/i.test(leaf);
 }
 
 function looksLikeContactTitle(title: string | undefined): boolean {

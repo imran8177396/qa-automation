@@ -53,6 +53,15 @@ describe('resolveExpectedContactPath', () => {
     assert.equal(path, '/contact.html');
   });
 
+  it('uses a page-map route of /contactUs/ when the title is not Contact', () => {
+    const path = resolveExpectedContactPath({
+      pages: [{ route: '/contactUs/', title: 'Office', url: 'https://www.schiwopakistan.com/contactUs/' }],
+      pageUrl: 'https://www.schiwopakistan.com/',
+    });
+    assert.equal(path, '/contactUs/');
+    assert.notEqual(path, '/contact.html');
+  });
+
   it('does not invent /contact.html for a live site with no contact route', () => {
     const path = resolveExpectedContactPath({
       pages: [{ route: '/', title: 'Home', url: 'https://www.schiwopakistan.com/' }],

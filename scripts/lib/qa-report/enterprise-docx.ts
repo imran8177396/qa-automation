@@ -313,8 +313,22 @@ export async function generateEnterpriseDocx(
       size: 28,
       color: COLORS.slate,
       align: AlignmentType.CENTER,
-      spacingAfter: 400,
+      spacingAfter: model.meta.quickCheck ? 200 : 400,
     }),
+    ...(model.meta.quickCheck
+      ? [
+          p(
+            'QUICK CHECK — not a full run. Firefox and WebKit: NOT_TESTED (--fast quick check runs Chromium only). Retest: NOT_TESTED (--fast does not re-run failures).',
+            {
+              bold: true,
+              size: 22,
+              color: COLORS.slate,
+              align: AlignmentType.CENTER,
+              spacingAfter: 400,
+            }
+          ),
+        ]
+      : []),
     spacer(),
     table(
       ['Attribute', 'Details'],

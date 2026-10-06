@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { writeJson } from '../discovery/write-json';
+import { PATHS } from '../lib/paths';
 import { isFastMode } from './fast-mode';
 import { rollupStageGroups } from '../lib/suite-status';
 import {
@@ -91,7 +92,7 @@ export function writeOrchestratorArtifacts(input: {
 
   const summary: OrchestratorSummary = {
     generatedAt: new Date().toISOString(),
-    command: 'qa:all',
+    command: isFastMode() ? 'qa:all --fast' : 'qa:all',
     url: input.url,
     failFast: input.failFast,
     stages: input.results,

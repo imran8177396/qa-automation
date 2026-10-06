@@ -256,6 +256,20 @@ Exit codes (printed at the end):
 
 `npm run qa:all` alone still works for CI unchanged. Use `run-qa.cmd` / `qa:full` when you want the Windows-friendly wrapper plus the end summary and exit-code convention above.
 
+### Quick check
+
+`--fast` is an optional short run. It is not the default. A command without `--fast` is still the full pipeline (Chromium, Firefox, and WebKit).
+
+```bat
+run-qa.cmd https://www.yoursite.com/ --fast
+```
+
+```bat
+npm run qa:full -- https://www.yoursite.com/ --fast
+```
+
+A quick check says **QUICK CHECK — not a full run** in the console summary, in `reports/summary/run-qa-last-run.txt`, and in the final report header. It runs Chromium only. Firefox and WebKit are recorded **NOT_TESTED** (`--fast quick check runs Chromium only`). It does not re-run earlier failures; retest is **NOT_TESTED** (`--fast does not re-run failures`). Original failure records stay as they are. Discovery, inventory, the Chromium UI checks, security, SEO, content, workflows, smoke (when enabled), JMeter liveness, coverage, analysis, and the final report still run. API stays **REQUIRES_CONFIGURATION** when no API URL is set.
+
 ## Git workflow
 
 Inspect first. Do not rewrite history. Do not force-push.
