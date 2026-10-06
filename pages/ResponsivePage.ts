@@ -15,6 +15,11 @@ import {
 import { plannedNotApplicableReason } from '../scripts/responsive/applicability';
 import { sampleValues } from '../scripts/planning/sample-values';
 import { PATHS } from '../scripts/lib/paths';
+import { readJsonIfExists } from '../scripts/discovery/write-json';
+import { isFixtureUiTarget } from '../scripts/lib/ui-target';
+import type { PageMap } from '../scripts/discovery/page-map';
+import { contactPathsMatch, resolveExpectedContactPath } from '../scripts/responsive/contact-route';
+import { settleDocumentFonts } from '../scripts/visual/stabilize';
 import type { ViewportProfile } from '../scripts/responsive/viewports';
 
 const ALIGNMENT_SLACK_PX = 24;
@@ -100,16 +105,7 @@ export class ResponsivePage extends BasePage {
       await this.page.setViewportSize(desired);
     }
     await this.goto(targetPath);
-    // goto already waits for domcontentloaded; keep a bounded fonts settle only.
-    await this.page.evaluate(
-      () =>
-        Promise.race([
-          document.fonts.ready,
-          new Promise<void>((resolve) => {
-            setTimeout(resolve, 3000);
-          }),
-        ])
-    );
+    await settleDocumentFonts(this.page);
   }
 
   async snapshot(): Promise<LayoutSnapshot> {
@@ -317,11 +313,24 @@ export class ResponsivePage extends BasePage {
 
   async expectInScopeNavigation(): Promise<void> {
     await this.ensureNavAvailable();
-    const contact = this.page.getByRole('link', { name: 'Contact' });
+    const contact = this.page.getByRole('link', { name: /^\s*contact(\s+us)?\s*$/i });
     const home = this.page.getByRole('link', { name: 'Home' });
     if (await contact.count()) {
+      const href = await contact.first().getAttribute('href');
+      const pageMap = readJsonIfExists<PageMap>(PATHS.pageMapFile);
+      const expected = resolveExpectedContactPath({
+        navigation: pageMap?.navigation,
+        pages: pageMap?.pages?.map((page) => ({ route: page.route, title: page.title, url: page.url })),
+        liveHref: href,
+        pageUrl: this.page.url(),
+        allowFixtureFallback: isFixtureUiTarget(),
+      });
+      expect(
+        expected,
+        'Contact route must come from discovery, the page map, or the live link href'
+      ).toBeTruthy();
       await contact.first().click();
-      await expect(this.page).toHaveURL(/contact\.html/);
+      await expect(this.page).toHaveURL((url) => contactPathsMatch(url.pathname, expected!));
       return;
     }
     if (await home.count()) {

@@ -10,15 +10,19 @@ export function parseOrchestratorCli(argv: string[] = process.argv.slice(2)): {
   url: string | undefined;
   failFast: boolean;
   keepArtifacts: boolean;
+  /** Explicit quick check. Absent means a full run. */
+  fast: boolean;
   extraArgs: string[];
 } {
   const cleaned = argv.filter((arg) => arg !== '--');
   const failFast = cleaned.includes('--fail-fast');
   const keepArtifacts = cleaned.includes('--keep-artifacts');
+  const fast = cleaned.includes('--fast');
   const extraArgs = cleaned.filter(
     (arg) =>
       arg !== '--fail-fast' &&
       arg !== '--keep-artifacts' &&
+      arg !== '--fast' &&
       !arg.startsWith('--url=') &&
       arg.startsWith('--')
   );
@@ -28,6 +32,7 @@ export function parseOrchestratorCli(argv: string[] = process.argv.slice(2)): {
     url: urlArg ? urlArg.slice('--url='.length) : positional,
     failFast,
     keepArtifacts,
+    fast,
     extraArgs,
   };
 }

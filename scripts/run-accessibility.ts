@@ -31,8 +31,10 @@ import { completePlaywrightSuite, preparePlaywrightSuite } from './lib/playwrigh
 import { applyCliWebsiteTarget, resolveConfiguredPlaywrightBaseUrl } from './lib/suite-origin';
 import {
   classifyCompulsoryPlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
   playwrightProjectArgs,
-  resolvePlaywrightBrowsers,
 } from './lib/playwright-browsers';
 import { printCoverageSummary, runCoverage } from './coverage/run-coverage';
 
@@ -87,7 +89,7 @@ async function main(): Promise<void> {
 
   let server: { close: () => Promise<void> } | null = null;
   let playwrightPassed = false;
-  const requestedBrowsers = resolvePlaywrightBrowsers(config.playwright);
+  const requestedBrowsers = playwrightBrowsersToInstall();
   let classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
   try {
     if (target.isLoopback) {
@@ -101,11 +103,7 @@ async function main(): Promise<void> {
 
     runLocalBin('playwright', ['install', ...requestedBrowsers]);
     classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
-    if (classified.skippedBrowsers.length > 0) {
-      logError(
-        `Missing Playwright engines after install: ${classified.skippedBrowsers.map((row) => row.browser).join(', ')}`
-      );
-    }
+    logClassifiedPlaywrightEngines(classified);
     const result =
       classified.executableBrowsers.length === 0
         ? { status: 1 }
@@ -120,9 +118,24 @@ async function main(): Promise<void> {
               },
             }
           );
-    playwrightPassed = result.status === 0 && classified.skippedBrowsers.length === 0;
+    playwrightPassed = launchedEnginesPassed(result.status, classified.skippedBrowsers);
   } finally {
     await server?.close();
+  }
+
+  const resultsPath = playwrightSuiteResultsPath('accessibility');
+  if (!fs.existsSync(resultsPath)) {
+    writeJson(resultsPath, {
+      suites: [],
+      errors: [
+        {
+          message:
+            'Playwright accessibility ended without results.json. This is not a PASS. Tests were not skipped.',
+        },
+      ],
+    });
+    playwrightPassed = false;
+    logError('Accessibility results.json was missing — wrote an incomplete results file. Not a PASS.');
   }
 
   const axePages = collectAxePages();

@@ -21,7 +21,9 @@ import { completePlaywrightSuite, preparePlaywrightSuite } from './lib/playwrigh
 import { applyCliWebsiteTarget, resolveConfiguredPlaywrightBaseUrl } from './lib/suite-origin';
 import {
   classifyCompulsoryPlaywrightBrowsers,
-  resolvePlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
 } from './lib/playwright-browsers';
 
 function loadFindings(): ResponsiveFinding[] {
@@ -117,12 +119,11 @@ async function main(): Promise<void> {
   fs.rmSync(findingsDir, { recursive: true, force: true });
   fs.mkdirSync(findingsDir, { recursive: true });
 
-  const requestedBrowsers = resolvePlaywrightBrowsers(config.playwright);
+  const requestedBrowsers = playwrightBrowsersToInstall();
   runLocalBin('playwright', ['install', ...requestedBrowsers]);
-  const { executableBrowsers, skippedBrowsers } = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
-  if (skippedBrowsers.length > 0) {
-    logError(`Missing Playwright engines after install: ${skippedBrowsers.map((row) => row.browser).join(', ')}`);
-  }
+  const classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
+  const { executableBrowsers, skippedBrowsers } = classified;
+  logClassifiedPlaywrightEngines(classified);
 
   let server: Awaited<ReturnType<typeof ensureFixtureChildProcess>> = null;
   if (target.isLoopback) {
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
               },
             }
           );
-    passed = result.status === 0 && skippedBrowsers.length === 0;
+    passed = launchedEnginesPassed(result.status, skippedBrowsers);
   } finally {
     if (server) await server.close();
   }

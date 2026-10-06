@@ -13,8 +13,10 @@ import { copyVisualEvidence } from './visual/evidence';
 import { loadConfig } from './lib/load-config';
 import {
   classifyCompulsoryPlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
   playwrightProjectArgs,
-  resolvePlaywrightBrowsers,
 } from './lib/playwright-browsers';
 import { QA_PLAYWRIGHT_SUITE_ENV, playwrightSuiteHtmlDir, playwrightSuiteResultsPath } from './lib/playwright-suites';
 import { completePlaywrightSuite, preparePlaywrightSuite } from './lib/playwright-suite-summary';
@@ -42,12 +44,11 @@ async function main(): Promise<void> {
   fs.mkdirSync(path.join(PATHS.root, 'test-results', 'visual'), { recursive: true });
   fs.mkdirSync(PATHS.visualBaselinesDir, { recursive: true });
 
-  const requestedBrowsers = resolvePlaywrightBrowsers(config.playwright);
+  const requestedBrowsers = playwrightBrowsersToInstall();
   runLocalBin('playwright', ['install', ...requestedBrowsers]);
-  const { executableBrowsers, skippedBrowsers } = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
-  if (skippedBrowsers.length > 0) {
-    logError(`Missing Playwright engines after install: ${skippedBrowsers.map((row) => row.browser).join(', ')}`);
-  }
+  const classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
+  const { executableBrowsers, skippedBrowsers } = classified;
+  logClassifiedPlaywrightEngines(classified);
 
   let server: Awaited<ReturnType<typeof ensureFixtureChildProcess>> = null;
   if (target.isLoopback) {
@@ -82,7 +83,7 @@ async function main(): Promise<void> {
               [QA_PLAYWRIGHT_SUITE_ENV]: 'visual',
             },
           });
-    passed = result.status === 0 && skippedBrowsers.length === 0;
+    passed = launchedEnginesPassed(result.status, skippedBrowsers);
   } finally {
     if (server) await server.close();
     evidenceFiles = copyVisualEvidence();

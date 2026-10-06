@@ -1,4 +1,6 @@
 import fs from 'fs';
+import { logError, logWarn } from './logger';
+import { FAST_QUICK_CHECK_BROWSER_REASON, isFastMode } from '../orchestrator/fast-mode';
 
 export type PlaywrightBrowser = 'chromium' | 'firefox' | 'webkit';
 
@@ -60,16 +62,57 @@ export function playwrightProjectArgs(browsers: readonly PlaywrightBrowser[]): s
 }
 
 export function classifyCompulsoryPlaywrightBrowsers(
-  requested: readonly PlaywrightBrowser[] = ALL_PLAYWRIGHT_BROWSERS
+  requested: readonly PlaywrightBrowser[] = ALL_PLAYWRIGHT_BROWSERS,
+  env: NodeJS.ProcessEnv = process.env
 ): ClassifiedPlaywrightBrowsers {
-  const unique = [...requested];
+  const fast = isFastMode(env);
+  const unique: PlaywrightBrowser[] = fast ? ['chromium'] : [...requested];
   const skippedBrowsers = unique
     .filter((browser) => !isPlaywrightBrowserInstalled(browser))
     .map((browser) => ({ browser, reason: missingPlaywrightEngineReason(browser) }));
+  if (fast) {
+    skippedBrowsers.push(
+      { browser: 'firefox', reason: FAST_QUICK_CHECK_BROWSER_REASON },
+      { browser: 'webkit', reason: FAST_QUICK_CHECK_BROWSER_REASON }
+    );
+  }
   const executableBrowsers = unique.filter(
     (browser) => !skippedBrowsers.some((row) => row.browser === browser)
   );
-  return { requested: unique, executableBrowsers, skippedBrowsers };
+  return {
+    requested: fast ? [...ALL_PLAYWRIGHT_BROWSERS] : unique,
+    executableBrowsers,
+    skippedBrowsers,
+  };
+}
+
+/** Intentional `--fast` NOT_TESTED rows do not fail the suite. A missing binary still does. */
+export function blockingEngineSkips(skips: readonly PlaywrightEngineSkip[]): PlaywrightEngineSkip[] {
+  return skips.filter((row) => row.reason !== FAST_QUICK_CHECK_BROWSER_REASON);
+}
+
+export function launchedEnginesPassed(
+  exitStatus: number | null | undefined,
+  skips: readonly PlaywrightEngineSkip[]
+): boolean {
+  return (exitStatus ?? 1) === 0 && blockingEngineSkips(skips).length === 0;
+}
+
+/** Browsers to install for this process. Full runs install all three engines. */
+export function playwrightBrowsersToInstall(env: NodeJS.ProcessEnv = process.env): PlaywrightBrowser[] {
+  return isFastMode(env) ? ['chromium'] : [...ALL_PLAYWRIGHT_BROWSERS];
+}
+
+/** Missing binaries are errors. `--fast` Firefox/WebKit rows are NOT_TESTED, not a silent omit. */
+export function logClassifiedPlaywrightEngines(classified: ClassifiedPlaywrightBrowsers): void {
+  const blocking = blockingEngineSkips(classified.skippedBrowsers);
+  if (blocking.length > 0) {
+    logError(`Missing Playwright engines after install: ${blocking.map((row) => row.browser).join(', ')}`);
+  }
+  const noted = classified.skippedBrowsers.filter((row) => row.reason === FAST_QUICK_CHECK_BROWSER_REASON);
+  if (noted.length > 0) {
+    logWarn(`NOT_TESTED: ${noted.map((row) => `${row.browser} (${row.reason})`).join('; ')}`);
+  }
 }
 
 export const MISSING_CHROMIUM_UNIT_REASON =

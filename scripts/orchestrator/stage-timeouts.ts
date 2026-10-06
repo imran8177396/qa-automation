@@ -10,6 +10,8 @@
  * (security/seo/content) reduces real elapsed time.
  */
 
+import { FAST_DEFAULT_STAGE_TIMEOUT_MS, FAST_STAGE_TIMEOUT_MS, isFastMode } from './fast-mode';
+
 const MINUTE = 60_000;
 
 /** Default when a stage key is not listed (45 minutes). */
@@ -52,10 +54,15 @@ export const STAGE_TIMEOUT_MS: Readonly<Record<string, number>> = {
 export function totalConfiguredStageTimeoutBudgetMs(
   keys: readonly string[] = Object.keys(STAGE_TIMEOUT_MS)
 ): number {
-  return keys.reduce((sum, key) => sum + timeoutMsForStageKey(key), 0);
+  return keys.reduce((sum, key) => sum + timeoutMsForStageKey(key, {}), 0);
 }
 
-export function timeoutMsForStageKey(key: string): number {
+export function timeoutMsForStageKey(key: string, env: NodeJS.ProcessEnv = process.env): number {
+  if (isFastMode(env)) {
+    const fast = FAST_STAGE_TIMEOUT_MS[key];
+    if (typeof fast === 'number' && fast > 0) return fast;
+    return FAST_DEFAULT_STAGE_TIMEOUT_MS;
+  }
   const configured = STAGE_TIMEOUT_MS[key];
   if (typeof configured === 'number' && configured > 0) return configured;
   return DEFAULT_STAGE_TIMEOUT_MS;

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { writeJson } from '../discovery/write-json';
-import { PATHS } from '../lib/paths';
+import { isFastMode } from './fast-mode';
 import { rollupStageGroups } from '../lib/suite-status';
 import {
   buildStageTimeline,

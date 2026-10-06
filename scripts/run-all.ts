@@ -48,6 +48,9 @@ import { generateMasterQaReport } from './reporting/generate-master-report';
 import { writeReconciledOrchestratorSummary } from './orchestrator/reconcile-orchestrator-summary';
 import { applyQaRuntimeEnv } from './lib/runtime-env';
 import { ensurePlaywrightBrowsersInstalled } from './lib/ensure-playwright-browsers';
+import { fastRetestRecordReason, isFastMode, syncFastModeEnv } from './orchestrator/fast-mode';
+import { notExecutedSummary } from './retest/build';
+import { writeRetestArtifacts } from './retest/report';
 
 function buildContext(url: string, failFast: boolean, extraArgs: string[]): OrchestratorContext {
   const config = loadConfig();
@@ -125,6 +128,31 @@ function failsFast(status: StageResult['status']): boolean {
   return status === 'FAIL' || status === 'INVALID' || status === 'PARTIAL';
 }
 
+/**
+ * `--fast` does not re-run failures. Original reports/failures/ files are not opened or rewritten.
+ */
+function recordFastRetestNotTested(input: {
+  stage: StageDefinition;
+  results: StageResult[];
+  url: string;
+  failFast: boolean;
+}): void {
+  writeRetestArtifacts(
+    notExecutedSummary({
+      reason: fastRetestRecordReason(),
+      enabled: true,
+      automationOnly: true,
+      outcome: 'NOT_EXECUTED',
+    })
+  );
+  input.results.push(skippedResult(input.stage, fastRetestRecordReason()));
+  writeOrchestratorArtifacts({
+    url: input.url,
+    failFast: input.failFast,
+    results: input.results,
+  });
+}
+
 /** Allure, Playwright HTML index, then final markdown/JSON — always after earlier stages. */
 function ensureReportingStages(input: {
   stages: StageDefinition[];
@@ -142,6 +170,15 @@ function ensureReportingStages(input: {
     if (!stage) continue;
 
     const skipReason = stage.skip?.(input.ctx) ?? null;
+    if (stage.key === 'retest' && isFastMode()) {
+      recordFastRetestNotTested({
+        stage,
+        results: input.results,
+        url: input.effectiveUrl,
+        failFast: input.failFast,
+      });
+      continue;
+    }
     if (skipReason) {
       input.results.push(skippedResult(stage, skipReason));
       writeOrchestratorArtifacts({
@@ -168,7 +205,11 @@ function ensureReportingStages(input: {
 async function main(): Promise<void> {
   applyQaRuntimeEnv(process.env);
   const startedAt = new Date();
-  const { url: cliUrl, failFast, keepArtifacts, extraArgs } = parseOrchestratorCli();
+  const { url: cliUrl, failFast, keepArtifacts, extraArgs, fast } = parseOrchestratorCli();
+  syncFastModeEnv(fast, process.env);
+  if (fast) {
+    logWarn('QUICK CHECK (--fast) — not a full run. Chromium only. Firefox and WebKit are NOT_TESTED. Retest is NOT_TESTED.');
+  }
   const config = loadConfig();
   persistCliWebsiteUrl(cliUrl);
   if (cliUrl) Object.assign(process.env, websiteTargetEnv(cliUrl));
@@ -268,6 +309,11 @@ async function main(): Promise<void> {
     const stage = stages[stageIndex];
 
     const skipReason = stage.skip?.(ctx) ?? null;
+    if (stage.key === 'retest' && isFastMode()) {
+      recordFastRetestNotTested({ stage, results, url: effectiveUrl, failFast });
+      stageIndex += 1;
+      continue;
+    }
     if (skipReason) {
       results.push(skippedResult(stage, skipReason));
       writeOrchestratorArtifacts({ url: effectiveUrl, failFast, results });

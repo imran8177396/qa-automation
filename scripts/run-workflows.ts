@@ -20,8 +20,10 @@ import { completePlaywrightSuite, preparePlaywrightSuite } from './lib/playwrigh
 import { applyCliWebsiteTarget, resolveConfiguredPlaywrightBaseUrl } from './lib/suite-origin';
 import {
   classifyCompulsoryPlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
   playwrightProjectArgs,
-  resolvePlaywrightBrowsers,
 } from './lib/playwright-browsers';
 
 async function main(): Promise<void> {
@@ -58,14 +60,10 @@ async function main(): Promise<void> {
       logStep(`Workflow suite target is live origin ${target.origin} — fixture site is not substituted`);
     }
 
-    const requestedBrowsers = resolvePlaywrightBrowsers(config.playwright);
+    const requestedBrowsers = playwrightBrowsersToInstall();
     runLocalBin('playwright', ['install', ...requestedBrowsers]);
     const classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
-    if (classified.skippedBrowsers.length > 0) {
-      logError(
-        `Missing Playwright engines after install: ${classified.skippedBrowsers.map((row) => row.browser).join(', ')}`
-      );
-    }
+    logClassifiedPlaywrightEngines(classified);
     const result =
       classified.executableBrowsers.length === 0
         ? { status: 1 }
@@ -97,7 +95,7 @@ async function main(): Promise<void> {
     );
 
     const suiteSummary = completePlaywrightSuite(started, {
-      passed: result.status === 0 && classified.skippedBrowsers.length === 0,
+      passed: launchedEnginesPassed(result.status, classified.skippedBrowsers),
       executedBrowsers: classified.executableBrowsers,
       skippedBrowsers: classified.skippedBrowsers,
     });
@@ -109,7 +107,7 @@ async function main(): Promise<void> {
       target: target.url,
       targetOrigin: suiteSummary.targetOrigin,
       originStatus: suiteSummary.originStatus,
-      passed: result.status === 0 && classified.skippedBrowsers.length === 0 && fixtureEvidence.status !== 'FAIL',
+      passed: launchedEnginesPassed(result.status, classified.skippedBrowsers) && fixtureEvidence.status !== 'FAIL',
       resultsFile: playwrightSuiteResultsPath('workflows'),
       evidenceFile: evidence.evidenceFile,
       findingsFile: evidence.findingsFile,
@@ -133,7 +131,7 @@ async function main(): Promise<void> {
     });
 
     const workflowsPassed =
-      result.status === 0 && classified.skippedBrowsers.length === 0 && fixtureEvidence.status !== 'FAIL';
+      launchedEnginesPassed(result.status, classified.skippedBrowsers) && fixtureEvidence.status !== 'FAIL';
     if (workflowsPassed) {
       logSuccess('Workflow checks recorded (correlated + inferred + N/A reasons; gated items are not silent skips)');
     } else {

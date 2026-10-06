@@ -8,8 +8,10 @@ import { resolveUiTarget } from '../lib/ui-target';
 import { applyCliWebsiteTarget } from '../lib/suite-origin';
 import {
   classifyCompulsoryPlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
   playwrightProjectArgs,
-  resolvePlaywrightBrowsers,
 } from '../lib/playwright-browsers';
 import type { QaConfig } from '../types';
 import { planUiPerformanceChecks } from './ui-applicability';
@@ -85,14 +87,10 @@ export async function runUiPerformance(_config: QaConfig): Promise<boolean> {
       logStep(`UI performance target is live origin ${target.origin} — fixture site is not substituted`);
     }
 
-    const requestedBrowsers = resolvePlaywrightBrowsers(_config.playwright);
+    const requestedBrowsers = playwrightBrowsersToInstall();
     runLocalBin('playwright', ['install', ...requestedBrowsers]);
     const classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
-    if (classified.skippedBrowsers.length > 0) {
-      logError(
-        `Missing Playwright engines after install: ${classified.skippedBrowsers.map((row) => row.browser).join(', ')}`
-      );
-    }
+    logClassifiedPlaywrightEngines(classified);
     const result =
       classified.executableBrowsers.length === 0
         ? { status: 1 }
@@ -107,7 +105,7 @@ export async function runUiPerformance(_config: QaConfig): Promise<boolean> {
               },
             }
           );
-    playwrightPassed = result.status === 0 && classified.skippedBrowsers.length === 0;
+    playwrightPassed = launchedEnginesPassed(result.status, classified.skippedBrowsers);
   } finally {
     await server?.close();
   }

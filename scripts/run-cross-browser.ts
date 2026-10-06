@@ -6,13 +6,15 @@ import { runLocalBin } from './lib/run-command';
 import { writeJson } from './discovery/write-json';
 import {
   classifyCompulsoryPlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
   playwrightProjectArgs,
   resolveCrossBrowserEngines,
   resolvePlaywrightBrowsers,
 } from './lib/playwright-browsers';
 import { loadConfig } from './lib/load-config';
 import {
-  ALL_PLAYWRIGHT_ENGINES,
   PLAYWRIGHT_ENGINE_CAVEATS,
   QA_PLAYWRIGHT_SUITE_ENV,
   playwrightSuiteHtmlDir,
@@ -39,7 +41,8 @@ async function main(): Promise<void> {
   const targetUrl = applyCliWebsiteTarget();
   const config = loadConfig();
   const qaAllBrowsers = resolvePlaywrightBrowsers(config.playwright);
-  const browsers = resolveCrossBrowserEngines();
+  const compulsory = resolveCrossBrowserEngines();
+  const browsers = playwrightBrowsersToInstall();
   const started = preparePlaywrightSuite({
     suiteName: 'cross-browser',
     targetUrl,
@@ -50,9 +53,9 @@ async function main(): Promise<void> {
   for (const line of CROSS_BROWSER_LIMITATIONS) {
     logWarn(line);
   }
-  if (qaAllBrowsers.join(',') !== browsers.join(',')) {
+  if (qaAllBrowsers.join(',') !== compulsory.join(',')) {
     logWarn(
-      `qa.config.json playwright.browsers listed [${qaAllBrowsers.join(', ')}]; compulsory engines are still ${browsers.join(', ')}.`
+      `qa.config.json playwright.browsers listed [${qaAllBrowsers.join(', ')}]; compulsory engines are still ${compulsory.join(', ')}.`
     );
   }
 
@@ -61,11 +64,9 @@ async function main(): Promise<void> {
 
   runLocalBin('playwright', ['install', ...browsers]);
 
-  const { executableBrowsers, skippedBrowsers } = classifyCompulsoryPlaywrightBrowsers(browsers);
-
-  if (skippedBrowsers.length > 0) {
-    logError(`Missing Playwright engines after install: ${skippedBrowsers.map((row) => row.browser).join(', ')}`);
-  }
+  const classified = classifyCompulsoryPlaywrightBrowsers(browsers);
+  const { executableBrowsers, skippedBrowsers } = classified;
+  logClassifiedPlaywrightEngines(classified);
 
   let resultStatus = 1;
   if (executableBrowsers.length > 0) {
@@ -93,8 +94,7 @@ async function main(): Promise<void> {
   const engineTotals = summarizeMatrixRows(rows);
   const evidenceFiles = copyCrossBrowserEvidence(rows, findings);
   const playwrightVersion = playwrightPackageVersion();
-  const allEnginesExecuted = ALL_PLAYWRIGHT_ENGINES.every((engine) => executableBrowsers.includes(engine));
-  const passed = resultStatus === 0 && allEnginesExecuted && findings.length === 0;
+  const passed = launchedEnginesPassed(resultStatus, skippedBrowsers) && findings.length === 0;
 
   const suiteSummary = completePlaywrightSuite(started, {
     passed,

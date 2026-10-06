@@ -17,6 +17,7 @@ import {
   playwrightJsonReporterConfig,
   resolvePlaywrightSuiteNameFromEnv,
 } from './scripts/lib/playwright-suites';
+import { activePlaywrightLimits } from './scripts/orchestrator/fast-mode';
 
 const rootDir = __dirname;
 const generatedEnvPath = path.join(rootDir, 'config', 'generated.env');
@@ -29,6 +30,12 @@ if (fs.existsSync(generatedEnvPath)) {
 const headlessOverride = getEnv('QA_PLAYWRIGHT_HEADLESS');
 const headless = headlessOverride !== '' ? headlessOverride === 'true' : true;
 const suiteName = resolvePlaywrightSuiteNameFromEnv('visual');
+const limits = activePlaywrightLimits({
+  testTimeoutMs: 120_000,
+  expectTimeoutMs: 15_000,
+  actionTimeoutMs: 15_000,
+  navigationTimeoutMs: 35_000,
+});
 
 /**
  * Visual suite is isolated from functional e2e:
@@ -44,9 +51,9 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  timeout: 60000,
+  timeout: limits.testTimeoutMs,
   expect: {
-    timeout: 15000,
+    timeout: limits.expectTimeoutMs,
     toHaveScreenshot: {
       animations: 'disabled',
       caret: 'hide',
@@ -70,8 +77,10 @@ export default defineConfig({
     headless,
     testIdAttribute: loadConfig().playwright.testIdAttribute ?? 'data-testid',
     ...PLAYWRIGHT_FAILURE_ARTIFACTS,
-    actionTimeout: 15000,
-    navigationTimeout: 35000,
+    trace: 'off',
+    video: 'off',
+    actionTimeout: limits.actionTimeoutMs,
+    navigationTimeout: limits.navigationTimeoutMs,
     colorScheme: 'light',
     viewport: { width: 1280, height: 720 },
     deviceScaleFactor: 1,

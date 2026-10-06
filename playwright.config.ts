@@ -18,6 +18,7 @@ import {
   configFallbackPlaywrightBaseUrl,
   resolveConfiguredPlaywrightBaseUrl,
 } from './scripts/lib/suite-origin';
+import { activePlaywrightLimits } from './scripts/orchestrator/fast-mode';
 
 const rootDir = __dirname;
 const generatedEnvPath = path.join(rootDir, 'config', 'generated.env');
@@ -80,6 +81,12 @@ const headlessOverride = getEnv('QA_PLAYWRIGHT_HEADLESS');
 const headless = headlessOverride !== '' ? headlessOverride === 'true' : playwrightConfig.headless;
 
 const suiteName = resolvePlaywrightSuiteNameFromEnv('e2e');
+const limits = activePlaywrightLimits({
+  testTimeoutMs: 60_000,
+  expectTimeoutMs: 10_000,
+  actionTimeoutMs: 15_000,
+  navigationTimeoutMs: 35_000,
+});
 
 const DEFAULT_CI_RETRIES = 2;
 const DEFAULT_LOCAL_RETRIES = 0;
@@ -118,8 +125,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries,
   workers: process.env.CI ? 1 : qaConfig.playwright?.workers,
-  timeout: 60000,
-  expect: { timeout: 10000 },
+  timeout: limits.testTimeoutMs,
+  expect: { timeout: limits.expectTimeoutMs },
   reporter: [
     ['list'],
     ['html', playwrightHtmlReporterConfig(suiteName)],
@@ -131,8 +138,10 @@ export default defineConfig({
     headless,
     testIdAttribute,
     ...PLAYWRIGHT_FAILURE_ARTIFACTS,
-    actionTimeout: 15000,
-    navigationTimeout: 35000,
+    trace: 'off',
+    video: 'off',
+    actionTimeout: limits.actionTimeoutMs,
+    navigationTimeout: limits.navigationTimeoutMs,
   },
   projects,
 });

@@ -1,11 +1,13 @@
 import { readJsonIfExists } from '../discovery/write-json';
 import { resolveGeneratedCheckPlan } from '../lib/generated-check-plan';
-import { logError, logStep, logSuccess, logWarn } from '../lib/logger';
+import { logStep, logSuccess, logWarn } from '../lib/logger';
 import { PATHS } from '../lib/paths';
 import {
   classifyCompulsoryPlaywrightBrowsers,
+  launchedEnginesPassed,
+  logClassifiedPlaywrightEngines,
+  playwrightBrowsersToInstall,
   playwrightProjectArgs,
-  resolvePlaywrightBrowsers,
   type PlaywrightBrowser,
 } from '../lib/playwright-browsers';
 import { runLocalBin } from '../lib/run-command';
@@ -35,7 +37,7 @@ export async function runPlaywright(config: QaConfig, options?: RunPlaywrightOpt
   const targetUrl = applyCliWebsiteTarget();
   const suiteName: PlaywrightSuiteName =
     options?.suiteName ?? (options?.grep === '@generated' ? 'generated-check' : 'e2e');
-  const requestedBrowsers = options?.browsers ?? resolvePlaywrightBrowsers(config.playwright);
+  const requestedBrowsers = options?.browsers ?? playwrightBrowsersToInstall();
 
   const headed = process.argv.includes('--headed');
   const debug = process.argv.includes('--debug');
@@ -53,11 +55,7 @@ export async function runPlaywright(config: QaConfig, options?: RunPlaywrightOpt
   const classified = classifyCompulsoryPlaywrightBrowsers(requestedBrowsers);
   const { executableBrowsers, skippedBrowsers } = classified;
 
-  if (skippedBrowsers.length > 0) {
-    logError(
-      `Missing Playwright engines after install: ${skippedBrowsers.map((row) => row.browser).join(', ')}`
-    );
-  }
+  logClassifiedPlaywrightEngines(classified);
 
   if (executableBrowsers.length === 0) {
     completePlaywrightSuite(started, {
@@ -98,7 +96,7 @@ export async function runPlaywright(config: QaConfig, options?: RunPlaywrightOpt
     },
   });
 
-  const passed = result.status === 0 && skippedBrowsers.length === 0;
+  const passed = launchedEnginesPassed(result.status, skippedBrowsers);
 
   completePlaywrightSuite(started, {
     passed,

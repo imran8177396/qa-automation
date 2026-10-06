@@ -78,8 +78,9 @@ export class AccessibilityPage extends BasePage {
   }
 
   async open(targetPath: string): Promise<void> {
+    // domcontentloaded only. Do not wait for `load` or `document.fonts.ready` —
+    // both can sit until the test timeout on a live origin that never goes quiet.
     await this.goto(targetPath);
-    await this.page.waitForLoadState('domcontentloaded');
   }
 
   async expectLoaded(): Promise<void> {

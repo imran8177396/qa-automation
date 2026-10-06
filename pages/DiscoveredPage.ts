@@ -140,7 +140,7 @@ export class DiscoveredPage extends BasePage {
     const locator = await this.expectVisible(selector);
     const resolved = new URL(expectedHref, pageUrl).href;
     await locator.click();
-    await this.page.waitForLoadState('load');
+    await this.page.waitForLoadState('domcontentloaded');
     const landed = new URL(this.page.url());
     const expected = new URL(resolved);
     expect(`${landed.origin}${landed.pathname}${landed.search}`).toBe(

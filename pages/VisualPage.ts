@@ -2,7 +2,7 @@ import { type Locator, type Page, expect } from '@playwright/test';
 import { BasePage } from './BasePage';
 import { ContactForm } from '../components/ContactForm';
 import { LoginForm } from '../components/LoginForm';
-import { stabilizeForVisual } from '../scripts/visual/stabilize';
+import { stabilizeForVisual, settleDocumentFonts } from '../scripts/visual/stabilize';
 import { sampleValues } from '../scripts/planning/sample-values';
 import {
   boxesOverlap,
@@ -122,7 +122,7 @@ export class VisualPage extends BasePage {
 
   async expectNoUnexpectedMovement(locator: Locator, label: string): Promise<void> {
     const first = await locator.boundingBox();
-    await this.page.evaluate(() => document.fonts.ready);
+    await settleDocumentFonts(this.page);
     await this.page.waitForLoadState('domcontentloaded');
     await stabilizeForVisual(this.page);
     const second = await locator.boundingBox();

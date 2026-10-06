@@ -17,6 +17,7 @@ import {
   playwrightJsonReporterConfig,
   resolvePlaywrightSuiteNameFromEnv,
 } from './scripts/lib/playwright-suites';
+import { activePlaywrightLimits } from './scripts/orchestrator/fast-mode';
 
 const rootDir = __dirname;
 const generatedEnvPath = path.join(rootDir, 'config', 'generated.env');
@@ -29,6 +30,12 @@ if (fs.existsSync(generatedEnvPath)) {
 const headlessOverride = getEnv('QA_PLAYWRIGHT_HEADLESS');
 const headless = headlessOverride !== '' ? headlessOverride === 'true' : true;
 const suiteName = resolvePlaywrightSuiteNameFromEnv('responsive');
+const limits = activePlaywrightLimits({
+  testTimeoutMs: 120_000,
+  expectTimeoutMs: 20_000,
+  actionTimeoutMs: 20_000,
+  navigationTimeoutMs: 45_000,
+});
 
 /**
  * Responsive suite is isolated from functional e2e and from visual baselines.
@@ -49,8 +56,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   // Slow live origin headroom (pages often 4–6s); assertions stay unchanged.
-  timeout: 120000,
-  expect: { timeout: 20000 },
+  timeout: limits.testTimeoutMs,
+  expect: { timeout: limits.expectTimeoutMs },
   reporter: [
     ['list'],
     ['html', playwrightHtmlReporterConfig(suiteName)],
@@ -68,8 +75,8 @@ export default defineConfig({
     // Override retain-on-failure video/trace — prior hangs were teardown-related.
     trace: 'off',
     video: 'off',
-    actionTimeout: 20000,
-    navigationTimeout: 45000,
+    actionTimeout: limits.actionTimeoutMs,
+    navigationTimeout: limits.navigationTimeoutMs,
     colorScheme: 'light',
   },
   projects: responsiveEngineProjects(),
