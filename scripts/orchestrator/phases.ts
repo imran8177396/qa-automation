@@ -42,6 +42,7 @@ export const PIPELINE_EXECUTE_STAGE_KEYS = [
   'security',
   'seo',
   'content',
+  'console-network',
   'workflows',
 ] as const;
 
@@ -122,6 +123,12 @@ export const OPT_IN_ENGINE_DEFS = [
     name: 'Production verification',
     script: 'scripts/testing/run-production-verification.ts',
   },
+  {
+    id: 'effectiveness',
+    key: 'effectiveness',
+    name: 'Test effectiveness lab',
+    script: 'scripts/testing/effectiveness/run-lab.ts',
+  },
 ] as const;
 
 export type OptInEngineId = (typeof OPT_IN_ENGINE_DEFS)[number]['id'];
@@ -195,7 +202,7 @@ function isOptInEnabled(tests: TestsConfig | undefined, id: OptInEngineId): bool
 export function orchestratorPhaseForStageKey(key: string): OrchestratorPhaseName {
   if (key === 'preflight' || key === 'dependencies' || key === 'discovery') return 'DISCOVER';
   if (key === 'inventory') return 'INVENTORY';
-  if (key === 'coverage-planning') return 'PLAN';
+  if (key === 'intelligence' || key === 'coverage-planning') return 'PLAN';
   if (key === 'select-engines') return 'SELECT ENABLED TEST ENGINES';
   if (
     (PIPELINE_EXECUTE_STAGE_KEYS as readonly string[]).includes(key) ||
@@ -395,6 +402,7 @@ export function buildOrchestratorPhasePlan(input?: {
     security: 'scripts/run-security.ts',
     seo: 'scripts/run-seo.ts',
     content: 'scripts/run-content.ts',
+    'console-network': 'scripts/run-console-network.ts',
     workflows: 'scripts/run-workflows.ts',
   };
 
@@ -416,7 +424,9 @@ export function buildOrchestratorPhasePlan(input?: {
       name: 'DISCOVER',
       stageKeys: ['preflight', 'dependencies', 'discovery'],
       realization: 'child-stages',
-      notes: 'Preflight + dependencies + discovery child stages.',
+      notes:
+        'Preflight + dependencies + discovery (public crawl → auth detection → login/verify → authenticated crawl → merge). ' +
+        'Protected testing BLOCKED when credentials missing or login fails; public testing continues.',
     },
     {
       name: 'INVENTORY',
@@ -426,9 +436,10 @@ export function buildOrchestratorPhasePlan(input?: {
     },
     {
       name: 'PLAN',
-      stageKeys: ['coverage-planning'],
+      stageKeys: ['intelligence', 'coverage-planning'],
       realization: 'child-stages',
-      notes: 'Coverage planning / classify+generate via write-planned-checks.',
+      notes:
+        'Website Intelligence (audit → classify → strategy) then coverage planning via write-planned-checks. Intelligence does not execute suites.',
     },
     {
       name: 'SELECT ENABLED TEST ENGINES',

@@ -199,14 +199,22 @@ export function buildRetestFromAnalysis(
     sourceFilter?: string;
     runner?: RetestRunner;
     stageRunner?: RetestStageRunner;
+    recoveryBlocked?: Map<string, string>;
   }
 ): RetestSummary {
   const automationOnly = options.automationOnly === true;
   const sourceFilter = options.sourceFilter ?? null;
-  const { selected, notSelected } = selectRetestCandidates(analysis.failures, {
+  const { selected: policySelected, notSelected: policySkipped } = selectRetestCandidates(analysis.failures, {
     automationOnly,
     source: options.sourceFilter,
   });
+  const recoveryBlocked = options.recoveryBlocked;
+  const selected = recoveryBlocked
+    ? policySelected.filter((row) => !recoveryBlocked.has(row.id))
+    : policySelected;
+  const notSelected = recoveryBlocked
+    ? [...policySkipped, ...policySelected.filter((row) => recoveryBlocked.has(row.id))]
+    : policySkipped;
 
   if (!options.enabled) {
     const items = analysis.failures.map((row) =>
@@ -269,7 +277,13 @@ export function buildRetestFromAnalysis(
 
   if (selected.length === 0) {
     const items = analysis.failures.map((row) =>
-      toItem(row, 'NOT_EXECUTED', skipReasonFor(row, { automationOnly, sourceFilter }), null, true)
+      toItem(
+        row,
+        'NOT_EXECUTED',
+        recoveryBlocked?.get(row.id) ?? skipReasonFor(row, { automationOnly, sourceFilter }),
+        null,
+        true
+      )
     );
     return notExecutedSummary({
       reason: automationOnly
@@ -291,7 +305,14 @@ export function buildRetestFromAnalysis(
   const selectedIds = new Set(selected.map((row) => row.id));
   const items: RetestItem[] = analysis.failures.map((row) => {
     if (!selectedIds.has(row.id)) {
-      return toItem(row, 'NOT_EXECUTED', skipReasonFor(row, { automationOnly, sourceFilter }), null, true);
+      const policy = recoveryBlocked?.get(row.id);
+      return toItem(
+        row,
+        'NOT_EXECUTED',
+        policy ?? skipReasonFor(row, { automationOnly, sourceFilter }),
+        null,
+        true
+      );
     }
     const result = executeClassifiedFailure(row, {
       runner: options.runner,

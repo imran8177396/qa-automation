@@ -40,11 +40,12 @@ export function classifyRobotsTxt(input: {
     return {
       id: input.nextId(),
       rule: 'robots-txt',
-      severity: 'medium',
-      status: 'FAIL',
+      severity: 'info',
+      status: 'NOT_APPLICABLE',
       page: url,
-      detail: 'robots.txt returned 404.',
-      expected: '200 with a robots.txt body',
+      detail:
+        'robots.txt returned 404. A missing robots.txt is not an SEO defect; crawlers typically treat it as allow-all. This was not marked FAIL.',
+      expected: 'robots.txt when the site publishes one; absence is allowed',
       actual: '404',
     };
   }
@@ -63,15 +64,28 @@ export function classifyRobotsTxt(input: {
     };
   }
 
-  if (input.probe.status >= 400) {
+  if (input.probe.status >= 500) {
     return {
       id: input.nextId(),
       rule: 'robots-txt',
       severity: 'medium',
-      status: 'FAIL',
+      status: 'BLOCKED',
       page: url,
-      detail: `robots.txt returned HTTP ${input.probe.status}.`,
-      expected: '200 with a robots.txt body',
+      detail: `robots.txt returned HTTP ${input.probe.status}. The file was not judged; this is not classified as an SEO implementation defect.`,
+      expected: 'a completed GET of /robots.txt',
+      actual: String(input.probe.status),
+    };
+  }
+
+  if (input.probe.status >= 400) {
+    return {
+      id: input.nextId(),
+      rule: 'robots-txt',
+      severity: 'low',
+      status: 'WARNING',
+      page: url,
+      detail: `robots.txt returned HTTP ${input.probe.status}. A non-200 is not automatically an SEO defect.`,
+      expected: '200 robots.txt, or absence (404)',
       actual: String(input.probe.status),
     };
   }

@@ -14,6 +14,7 @@ import {
   buildBrowserSuiteStats,
   loadPlaywrightJsonReport,
   parseFailedExecutionsFromFile,
+  walkPlaywrightSpecs,
   type PlaywrightBrowserSuiteStats,
   type PlaywrightFailureDetailSection,
 } from './playwright-results';
@@ -24,6 +25,8 @@ import {
   originOf,
   type SuiteOriginComparison,
 } from './suite-origin';
+import { validateActiveTargetPolicy } from '../core/target-policy/runtime';
+import { summarizeAttempts, type AttemptLedger } from '../playwright/attempts';
 
 export interface PlaywrightSuiteSummary {
   generatedAt: string;
@@ -39,6 +42,8 @@ export interface PlaywrightSuiteSummary {
   browsers: PlaywrightBrowserSuiteStats[];
   engineCaveats: string[];
   failureDetails: PlaywrightFailureDetailSection | null;
+  /** Per-test attempts. A later pass does not erase an earlier failure. */
+  attemptLedger?: Array<{ title: string; specFile: string; projectName: string; ledger: AttemptLedger }>;
 }
 
 /** Collision guard + origin record + product-suite preflight. Call at the start of every suite. */
@@ -47,6 +52,10 @@ export function preparePlaywrightSuite(input: {
   targetUrl: string;
   configuredBaseUrl: string;
 }): PlaywrightSuiteSummary {
+  const policy = validateActiveTargetPolicy();
+  if (!policy.ok) {
+    throw new Error(`Target policy validation failed: ${policy.errors.join(' ')}`);
+  }
   assertUniquePlaywrightSuitePaths();
   fs.mkdirSync(playwrightSuiteDir(input.suiteName), { recursive: true });
   const started = beginPlaywrightSuiteSummary({
@@ -80,6 +89,32 @@ export function beginPlaywrightSuiteSummary(input: {
   return summary;
 }
 
+function ledgerFromReport(
+  resultsFile: string
+): Array<{ title: string; specFile: string; projectName: string; ledger: AttemptLedger }> {
+  const report = loadPlaywrightJsonReport(resultsFile);
+  if (!report) return [];
+  const rows: Array<{ title: string; specFile: string; projectName: string; ledger: AttemptLedger }> = [];
+  for (const spec of walkPlaywrightSpecs(report.suites)) {
+    for (const test of spec.tests ?? []) {
+      const results = test.results ?? [];
+      if (results.length === 0) continue;
+      rows.push({
+        title: spec.title ?? '',
+        specFile: spec.file ?? '',
+        projectName: test.projectName ?? test.projectId ?? '',
+        ledger: summarizeAttempts(
+          results.map((result) => ({
+            status: result.status,
+            errorMessage: result.error?.message ?? result.errors?.map((row) => row.message ?? '').join('\n') ?? null,
+          }))
+        ),
+      });
+    }
+  }
+  return rows;
+}
+
 export function completePlaywrightSuite(
   started: PlaywrightSuiteSummary,
   input: {
@@ -89,8 +124,13 @@ export function completePlaywrightSuite(
   }
 ): PlaywrightSuiteSummary {
   const resultsFile = playwrightSuiteResultsPath(started.suiteName);
+  const attemptLedger = ledgerFromReport(resultsFile);
+  const retryHiddenFailure = attemptLedger.some(
+    (row) => row.ledger.finalStatus === 'FAILED' || row.ledger.finalStatus === 'RECOVERED'
+  );
   return finishPlaywrightSuiteSummary(started, {
-    passed: input.passed,
+    passed: input.passed && !retryHiddenFailure,
+    attemptLedger,
     browsers: buildBrowserSuiteStats({
       report: loadPlaywrightJsonReport(resultsFile),
       executedBrowsers: input.executedBrowsers,
@@ -106,6 +146,7 @@ export function finishPlaywrightSuiteSummary(
     passed: boolean;
     browsers: PlaywrightBrowserSuiteStats[];
     failureDetails: PlaywrightFailureDetailSection | null;
+    attemptLedger?: PlaywrightSuiteSummary['attemptLedger'];
   }
 ): PlaywrightSuiteSummary {
   const summary: PlaywrightSuiteSummary = {
@@ -115,6 +156,7 @@ export function finishPlaywrightSuiteSummary(
     executed: true,
     browsers: update.browsers,
     failureDetails: update.failureDetails,
+    attemptLedger: update.attemptLedger,
   };
   writeJson(playwrightSuiteSummaryPath(started.suiteName), summary);
   return summary;

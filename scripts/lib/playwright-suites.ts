@@ -173,6 +173,13 @@ export function playwrightAllureReporterConfig(suiteName?: PlaywrightSuiteName):
       os_platform: os.platform(),
       os_release: os.release(),
       baseURL: process.env.QA_PLAYWRIGHT_BASE_URL?.trim() || 'NOT_SET',
+      auth_orchestration_case: process.env.QA_AUTH_ORCHESTRATION_CASE?.trim() || 'NOT_SET',
+      auth_protected_status: process.env.QA_AUTH_PROTECTED_STATUS?.trim() || 'NOT_SET',
+      auth_use_session: process.env.QA_AUTH_USE_SESSION === '1' ? 'enabled' : 'not_enabled',
+      auth_manual_required: process.env.QA_AUTH_MANUAL_REQUIRED === '1' ? 'yes' : 'no',
+      auth_manual_gate: process.env.QA_AUTH_MANUAL_GATE?.trim() || 'NOT_SET',
+      auth_session_lifecycle_fails: process.env.QA_AUTH_SESSION_LIFECYCLE_FAILS?.trim() || 'NOT_SET',
+      recovery_policy: 'bounded-one-attempt-original-fail-kept',
     },
   };
 }

@@ -1,5 +1,6 @@
 import {
   ASSERTION_PASS_RATE_SCOPE,
+  PRODUCT_PASS_RATE_SCOPE,
   UI_EXECUTION_PASS_RATE_SCOPE,
   type LabelledPassRate,
 } from '../pass-rate';
@@ -26,6 +27,9 @@ export function formatLabelledPassRate(
   }
   if (rate.scope === ASSERTION_PASS_RATE_SCOPE) {
     return `${percent} (${rate.numerator}/${rate.denominator} assertions)`;
+  }
+  if (rate.scope === PRODUCT_PASS_RATE_SCOPE) {
+    return `${percent} (${rate.numerator}/${rate.denominator} product outcomes, FAILED_PRODUCT only)`;
   }
   return `${percent} (${rate.numerator}/${rate.denominator} ${rate.scope})`;
 }

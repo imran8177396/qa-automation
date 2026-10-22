@@ -47,6 +47,7 @@ export function generateEnvFile(config: QaConfig): void {
   if (config.urls.login) {
     lines.push(`QA_LOGIN_URL=${config.urls.login}`);
   }
+  // Never put real secrets in qa.config.json — placeholders only; runtime secrets belong in .env / CI secrets.
   if (config.credentials) {
     lines.push(`QA_USERNAME=${config.credentials.username}`);
     lines.push(`QA_PASSWORD=${config.credentials.password}`);

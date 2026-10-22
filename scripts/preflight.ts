@@ -16,6 +16,7 @@ import { resolvePostmanCommand } from './lib/postman';
 import { applyQaRuntimeEnv } from './lib/runtime-env';
 import { captureCommand, findOnPath, localBinPath, resolveNpmCommand } from './lib/run-command';
 import type { QaConfig } from './types';
+import { validateActiveTargetPolicy } from './core/target-policy/runtime';
 
 type CheckStatus = 'PASS' | 'FAIL' | 'WARNING';
 
@@ -109,6 +110,25 @@ function checkArchitecture(): CheckResult {
     };
   }
   return { name: 'CPU architecture', status: 'PASS', detail: arch, required: true };
+}
+
+function checkTargetPolicy(): CheckResult {
+  const validation = validateActiveTargetPolicy();
+  if (!validation.ok) {
+    return {
+      name: 'Target policy',
+      status: 'FAIL',
+      detail: validation.errors.join(' '),
+      required: true,
+    };
+  }
+  const policy = validation.policy;
+  return {
+    name: 'Target policy',
+    status: 'PASS',
+    detail: `${policy?.projectId ?? 'default'} ${policy?.environmentName ?? ''} ${policy?.profile ?? 'product'} ${policy?.allowedHosts.join(', ') ?? ''}`.trim(),
+    required: true,
+  };
 }
 
 function checkPackageJson(): CheckResult {
@@ -632,6 +652,7 @@ function main(): void {
     checkDependencies(),
     checkPackageJson(),
     checkPackageLock(),
+    checkTargetPolicy(),
   ];
 
   if (error) {

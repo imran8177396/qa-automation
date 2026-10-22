@@ -24,10 +24,13 @@ function findTestFiles(dir: string): string[] {
 // Passing explicit file paths (rather than a directory) to `tsx --test` avoids
 // ERR_UNSUPPORTED_DIR_IMPORT from tsx's ESM loader hooks, and sidesteps shell glob-expansion
 // differences between PowerShell and POSIX shells entirely.
-const testFiles = findTestFiles(path.join(PATHS.root, 'scripts'));
+const testRoots = [path.join(PATHS.root, 'scripts')];
+const seoTests = path.join(PATHS.root, 'tests', 'seo');
+if (fs.existsSync(seoTests)) testRoots.push(seoTests);
+const testFiles = testRoots.flatMap((dir) => findTestFiles(dir));
 
 if (testFiles.length === 0) {
-  console.log('No unit test files found (*.test.ts under scripts/).');
+  console.log('No unit test files found (*.test.ts under scripts/ or tests/seo/).');
   process.exit(0);
 }
 

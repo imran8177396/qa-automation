@@ -208,7 +208,7 @@ npm run qa:all -- --keep-artifacts
 
 1. Cleans **allowlisted current-run** artifacts (`test-results/`, discovery JSON, current Playwright/Allure/Postman/JMeter dirs, and related scratch). It does **not** delete `reports/history/`, `reports/allure/history/`, dated packs under `docs/input|output/qa-test-results/`, or the gitignored last-target file `qa.last-target.json`.
 2. Runs `qa:sync`.
-3. Spawns **child stages** (20 named contract steps plus dependencies, content, workflows, collect, and enabled opt-in engines such as smoke / regression / localization — typically **26** stages with the default `qa.config.json`). Performance is one process covering UI timing + JMeter liveness.
+3. Spawns **child stages** (20 named contract steps plus dependencies, intelligence, content, workflows, collect, and enabled opt-in engines such as smoke / regression / localization — typically **27** stages with the default `qa.config.json`). Performance is one process covering UI timing + JMeter liveness.
 4. Records every exit code in `reports/orchestrator/summary.json` and `reports/orchestrator/stages.md`. Continues after failed or timed-out stages unless `--fail-fast`. Each stage has a wall-clock timeout; a hang is recorded as FAIL (environment/timeout) and the pipeline moves on.
 5. Auto-installs missing Playwright browsers (Chromium, Firefox, WebKit) during preflight when possible, and repairs an invalid/sandbox `PLAYWRIGHT_BROWSERS_PATH` so PDF generation can find Chromium.
 6. Writes a reconciled view at `reports/orchestrator/reconciled-summary.json` (original summary preserved). A complete N/N summary is not treated as “stale abort/resume.”
@@ -354,6 +354,7 @@ A checked-in Jenkinsfile does **not** mean Jenkins is running. Remaining control
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run preflight` | Tools, browsers, config, environment |
 | `npm run discover -- <url>` | Page / UI / workflow / API inventories |
+| `npm run intelligence` | Audit → classify → strategy from discovery artifacts (does not crawl or execute suites) |
 | `npm run coverage` | 13-dimension coverage from discovered items |
 | `npm run qa:sync` | Regenerate configs from `qa.config.json` |
 | `npm run qa:clean` | Delete allowlisted current-run artifacts only |

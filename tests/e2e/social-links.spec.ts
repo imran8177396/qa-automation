@@ -1,10 +1,8 @@
 import { test, expect } from '../../fixtures/qa-test';
 import { SocialLinksPage, resolveSocialPlatform } from '../../pages/SocialLinksPage';
 import { resolveDiscoveredPageTargets, type UiPageTarget } from '../../scripts/lib/discovered-page-targets';
-import { resolveUiTarget } from '../../scripts/lib/ui-target';
-
-/** Always covered: homepage (shared footer) and Contact Us. */
-const REQUIRED_PATHS = ['/', '/contactUs/'] as const;
+import { resolveExpectedContactPath } from '../../scripts/responsive/contact-route';
+import { isFixtureUiTarget, resolveUiTarget } from '../../scripts/lib/ui-target';
 
 function normalizePath(path: string): string {
   if (!path || path === '/') return '/';
@@ -17,10 +15,8 @@ function pathsMatch(a: string, b: string): boolean {
 }
 
 /**
- * Pages for social icon checks: Contact Us + homepage (footer).
- * When discovery inventory matches the live origin, prefer the discovered
- * Contact Us URL/path variant if present; never expand to every discovered
- * page (footer chrome would only duplicate the same assertions).
+ * Pages for social icon checks: the resolved target homepage, plus a contact
+ * route when discovery recorded one. No second origin and no static contact path.
  */
 function resolveSocialLinkPages(): UiPageTarget[] {
   const target = resolveUiTarget();
@@ -42,22 +38,22 @@ function resolveSocialLinkPages(): UiPageTarget[] {
     });
   };
 
-  for (const required of REQUIRED_PATHS) {
-    push(required, 'homepage-fallback');
-  }
+  push('/', 'homepage-fallback', target.url);
 
   if (discovered.source === 'discovery') {
     for (const page of discovered.pages) {
-      const normalized = normalizePath(page.path);
-      if (pathsMatch(normalized, '/contactUs/') || pathsMatch(normalized, '/')) {
-        // Prefer discovery-recorded URL for the same required routes.
-        byPath.set(normalized, {
-          path: normalized,
-          name: page.name,
-          url: page.url,
-          source: 'discovery',
-        });
+      if (pathsMatch(page.path, '/')) {
+        byPath.set('/', { ...page, path: '/', source: 'discovery' });
       }
+    }
+    const contactPath = resolveExpectedContactPath({
+      pages: discovered.pages.map((page) => ({ route: page.path, url: page.url, title: page.name })),
+      pageUrl: target.url,
+      allowFixtureFallback: isFixtureUiTarget(),
+    });
+    if (contactPath) {
+      const match = discovered.pages.find((page) => pathsMatch(page.path, contactPath));
+      push(contactPath, match?.source ?? 'discovery', match?.url);
     }
   }
 

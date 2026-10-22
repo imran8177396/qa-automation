@@ -9,13 +9,13 @@ import { resolveCorrelatedWorkflows, type CorrelatedWorkflow } from './resolve';
 export const NO_DISCOVERED_XHR_AND_NO_PAIR = 'no discovered XHR and no documented UI↔API pair';
 
 export const NO_PAIR_REASON =
-  `NOT_APPLICABLE / UNCOVERED: ${NO_DISCOVERED_XHR_AND_NO_PAIR}. Combined workflows stay separate from test:e2e and test:api. JSONPlaceholder is not forced into Sauce Demo UI. Sauce Demo REST paths are not invented.`;
+  `NOT_APPLICABLE / UNCOVERED: ${NO_DISCOVERED_XHR_AND_NO_PAIR}. Combined workflows stay separate from test:e2e and test:api. A documented API host is not forced onto this UI origin. REST paths are not invented.`;
 
 export const FIXTURE_SELF_CHECK_ID = 'WF-FIXTURE-SELF-CHECK';
 
 export const FIXTURE_SELF_CHECK_PAIR: CorrelatedWorkflow = {
   id: FIXTURE_SELF_CHECK_ID,
-  name: 'Fixture UI↔API self-check (framework only — not Sauce Demo coverage)',
+  name: 'Fixture UI↔API self-check (framework only — not product-origin coverage)',
   uiPath: '/correlated.html',
   apiMethod: 'GET',
   apiPath: '/api/status',
@@ -26,7 +26,7 @@ export const FIXTURE_SELF_CHECK_PAIR: CorrelatedWorkflow = {
 };
 
 export const FIXTURE_SELF_CHECK_NOTE =
-  'Framework self-check against the local fixture + GET /api/status. Not Sauce Demo coverage.';
+  'Framework self-check against the local fixture + GET /api/status. Not product-origin coverage.';
 
 export type CorrelationGapStatus = 'NOT_APPLICABLE' | 'UNCOVERED' | 'REQUIRES_CONFIGURATION';
 
@@ -132,7 +132,7 @@ export function evaluateCorrelationApplicability(
       }
     : {
         status: 'NOT_APPLICABLE',
-        reason: `${FIXTURE_SELF_CHECK_NOTE} Live origin is not substituted; this pair is not Sauce Demo coverage.`,
+        reason: `${FIXTURE_SELF_CHECK_NOTE} Live origin is not substituted; this pair is not product-origin coverage.`,
         pair: FIXTURE_SELF_CHECK_PAIR,
       };
 

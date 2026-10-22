@@ -25,6 +25,9 @@ test(
         'must not invent the authenticated inventory page'
       );
       assert.equal(publicOnly.auth?.succeeded, false);
+      const loginRow = publicOnly.pages.find((page) => /login\.html/.test(page.url))?.authDiscovery;
+      assert.equal(loginRow?.pageType, 'LOGIN_PAGE');
+      assert.equal(loginRow?.authentication, 'PUBLIC');
 
       const authed = await crawl(`${server.url}/login.html`, {
         ...options,
@@ -40,6 +43,10 @@ test(
         false,
         'must not invent checkout'
       );
+      const inventoryRow = authed.pages.find((page) => /authed\.html/.test(page.url))?.authDiscovery;
+      assert.equal(inventoryRow?.authentication, 'AUTHENTICATED');
+      assert.equal(inventoryRow?.pageType, 'PROTECTED');
+      assert.ok((authed.authenticationDiscovery?.length ?? 0) >= 1);
     } finally {
       await server.close();
     }

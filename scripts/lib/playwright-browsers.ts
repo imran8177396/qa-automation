@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { logError, logWarn } from './logger';
 import { FAST_QUICK_CHECK_BROWSER_REASON, isFastMode } from '../orchestrator/fast-mode';
+import { browserLaunchProbeSkips } from './browser-launch-probe';
 
 export type PlaywrightBrowser = 'chromium' | 'firefox' | 'webkit';
 
@@ -70,6 +71,11 @@ export function classifyCompulsoryPlaywrightBrowsers(
   const skippedBrowsers = unique
     .filter((browser) => !isPlaywrightBrowserInstalled(browser))
     .map((browser) => ({ browser, reason: missingPlaywrightEngineReason(browser) }));
+  for (const failed of browserLaunchProbeSkips(env)) {
+    if (unique.includes(failed.browser) && !skippedBrowsers.some((row) => row.browser === failed.browser)) {
+      skippedBrowsers.push(failed);
+    }
+  }
   if (fast) {
     skippedBrowsers.push(
       { browser: 'firefox', reason: FAST_QUICK_CHECK_BROWSER_REASON },
@@ -107,7 +113,7 @@ export function playwrightBrowsersToInstall(env: NodeJS.ProcessEnv = process.env
 export function logClassifiedPlaywrightEngines(classified: ClassifiedPlaywrightBrowsers): void {
   const blocking = blockingEngineSkips(classified.skippedBrowsers);
   if (blocking.length > 0) {
-    logError(`Missing Playwright engines after install: ${blocking.map((row) => row.browser).join(', ')}`);
+    logError(`Playwright engines not runnable: ${blocking.map((row) => `${row.browser} (${row.reason})`).join('; ')}`);
   }
   const noted = classified.skippedBrowsers.filter((row) => row.reason === FAST_QUICK_CHECK_BROWSER_REASON);
   if (noted.length > 0) {

@@ -141,7 +141,7 @@ export function buildWorkflowEvidenceReport(input: {
     : [
         input.applicability.productCorrelation.reason || `NOT_APPLICABLE / UNCOVERED: ${NO_DISCOVERED_XHR_AND_NO_PAIR}.`,
         frameworkSelfCheckUsed
-          ? 'Framework self-check produced separate fixture evidence and is not Sauce Demo coverage.'
+          ? 'Framework self-check produced separate fixture evidence and is not product-origin coverage.'
           : null,
       ]
         .filter(Boolean)
@@ -199,7 +199,7 @@ export function renderWorkflowFindingsMarkdown(report: WorkflowEvidenceReport): 
 
   lines.push(
     '',
-    'Sauce Demo REST paths are never invented. JSONPlaceholder is not forced into Sauce Demo UI tests.',
+    'REST paths are never invented. A documented API host is not forced onto this UI origin.',
     ''
   );
   return `${lines.join('\n')}\n`;

@@ -8,6 +8,7 @@ import {
 } from './timeouts';
 import { buildEvidenceRefs } from './evidence';
 import { classifyOwner, summarizeByOwnerClass } from './owner';
+import { classifyExecutionFailure } from './execution-category';
 import type {
   ClassifiedFailure,
   FailureClass,
@@ -155,6 +156,11 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     evidenceRefs: evidence.evidenceRefs ?? buildEvidenceRefs(evidence),
   };
   const owner = classifyOwner(withRefs, classification);
+  const execution = classifyExecutionFailure({
+    errorMessage: evidence.errorMessage,
+    stackTrace: evidence.stackTrace,
+    durationMs,
+  });
 
   return {
     id: evidence.id,
@@ -171,6 +177,9 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     rationale,
     evidence: withRefs,
     originalStatus: 'FAIL',
+    executionCategory: execution.category,
+    timeoutOperation: execution.timeoutOperation,
+    retryableInfrastructure: execution.retryable,
   };
 }
 

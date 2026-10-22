@@ -26,6 +26,8 @@ export interface LastTargetRecord {
   websiteUrl: string;
   updatedAt: string;
   source: LastTargetSource;
+  /** Project that wrote this file. Absent on older files, which belong to the default project only. */
+  projectId?: string;
 }
 
 /** Drop username/password from a URL before persist or env copy. Never log the original userinfo. */
@@ -65,7 +67,7 @@ export function readLastTargetUrl(filePath: string = PATHS.lastTarget): string |
 export function persistLastTargetUrl(
   url: string,
   source: LastTargetSource = LAST_TARGET_SOURCE_CLI,
-  options?: { filePath?: string; allowLoopback?: boolean; now?: Date }
+  options?: { filePath?: string; allowLoopback?: boolean; now?: Date; projectId?: string }
 ): LastTargetRecord | null {
   const websiteUrl = parsePersistableWebsiteUrl(url, {
     allowLoopback: options?.allowLoopback === true,
@@ -75,6 +77,7 @@ export function persistLastTargetUrl(
     websiteUrl,
     updatedAt: (options?.now ?? new Date()).toISOString(),
     source,
+    ...(options?.projectId ? { projectId: options.projectId } : {}),
   };
   writeJson(options?.filePath ?? PATHS.lastTarget, record);
   return record;
@@ -83,7 +86,7 @@ export function persistLastTargetUrl(
 /** Persist only an explicit CLI `--url` / positional value. Overwrites the previous target. */
 export function persistCliWebsiteUrl(
   cliUrl: string | undefined,
-  options?: { filePath?: string; now?: Date }
+  options?: { filePath?: string; now?: Date; projectId?: string }
 ): LastTargetRecord | null {
   if (!cliUrl) return null;
   return persistLastTargetUrl(cliUrl, LAST_TARGET_SOURCE_CLI, {

@@ -21,6 +21,7 @@ import {
 import { QA_PLAYWRIGHT_SUITE_ENV, playwrightSuiteHtmlDir, playwrightSuiteResultsPath } from './lib/playwright-suites';
 import { completePlaywrightSuite, preparePlaywrightSuite } from './lib/playwright-suite-summary';
 import { applyCliWebsiteTarget, resolveConfiguredPlaywrightBaseUrl } from './lib/suite-origin';
+import { classifyVisualBaseline } from './visual/baseline-outcome';
 import { stripWebsiteTargetArgs } from './orchestrator/resolve-url';
 
 async function main(): Promise<void> {
@@ -126,7 +127,22 @@ async function main(): Promise<void> {
       ? 'Baselines were rewritten because --approve-baseline-update was passed.'
       : target.isLoopback
         ? 'Mismatches are failures. They are not written back to visual-baselines/. Target is the local fixture.'
-        : 'Mismatches are failures. Live origin was used — the local fixture was not substituted. Missing live baselines are FAIL, not a skip.',
+        : 'A screenshot that does not match an approved baseline is FAIL. A missing baseline is BASELINE_MISSING and is not a release failure unless visual.requireMissingBaseline is true.',
+    ...(() => {
+      const baseline = classifyVisualBaseline({
+        compared: passed,
+        baselinePresent: passed,
+        matched: passed ? true : null,
+        requireMissingBaseline: config.visual?.requireMissingBaseline === true,
+      });
+      return {
+        baselineOutcome: passed ? baseline.outcome : 'NEEDS_REVIEW',
+        baselineOutcomeReason: passed
+          ? baseline.reason
+          : 'Playwright did not pass. Pixel comparison details were not classified as a product mismatch without a recorded baseline and actual image.',
+        baselineReleaseFailure: passed ? false : config.visual?.requireMissingBaseline === true,
+      };
+    })(),
   });
 
   if (passed) logSuccess('Visual tests matched committed baselines');

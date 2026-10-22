@@ -5,6 +5,7 @@ import type { DiscoveryResult } from '../../discovery/types';
 import type { InventoryResult } from '../../inventory/types';
 import type { CoverageRecord, CoverageReport, CoverageSummary } from '../../coverage/types';
 import type { QualityGateResult } from '../../orchestrator/quality-gate';
+import { readExplorationBuckets } from '../../exploration/coverage-note';
 import { PATHS } from '../paths';
 import { loadConfig } from '../load-config';
 import { NOT_AVAILABLE } from '../suite-origin';
@@ -27,6 +28,15 @@ import {
 } from './master-report-summary';
 import { formatDurationBetween, PKT_OFFSET, PKT_TIMEZONE } from './timestamps';
 import type { PlaywrightSuiteName } from '../playwright-suites';
+import type { AuthenticationCoverageReport } from '../../coverage/authentication-coverage-types';
+import type { AuthenticationOrchestrationRecord } from '../../orchestrator/authentication-integration';
+import { buildAuthenticationSectionBody } from './master-report-authentication';
+import { buildIntelligenceSectionBody } from './master-report-intelligence';
+import { readCanonicalSummary } from '../../core/results/persist';
+import { findingCountGap, recordedFindings } from './module-findings';
+import { buildTargetPolicy, executionBelongsToProject, redactReportText } from '../../core/target-policy/policy';
+import { rebuildCanonicalResultsFromDisk } from '../../core/results/collect';
+import type { CanonicalRunSummary } from '../../core/results/types';
 
 export const MASTER_SECTION_DEFS = [
   { id: 'executive-summary', title: 'EXECUTIVE SUMMARY', kind: 'executive' },
@@ -34,7 +44,9 @@ export const MASTER_SECTION_DEFS = [
   { id: 'qa-execution-information', title: 'QA EXECUTION INFORMATION', kind: 'standard' },
   { id: 'test-scope-environment', title: 'TEST SCOPE & ENVIRONMENT', kind: 'standard' },
   { id: 'application-discovery', title: 'APPLICATION DISCOVERY', kind: 'standard' },
+  { id: 'authentication', title: 'AUTHENTICATION', kind: 'standard' },
   { id: 'coverage', title: 'COVERAGE', kind: 'standard' },
+  { id: 'website-intelligence', title: 'WEBSITE CLASSIFICATION & QA STRATEGY', kind: 'standard' },
   { id: 'functional-ui-e2e', title: 'FUNCTIONAL UI / E2E', kind: 'domain' },
   { id: 'responsive-testing', title: 'RESPONSIVE TESTING', kind: 'domain' },
   { id: 'cross-browser-testing', title: 'CROSS-BROWSER TESTING', kind: 'domain' },
@@ -46,6 +58,7 @@ export const MASTER_SECTION_DEFS = [
   { id: 'security-qa', title: 'SECURITY QA', kind: 'domain' },
   { id: 'seo-qa', title: 'SEO QA', kind: 'domain' },
   { id: 'content-qa', title: 'CONTENT QA', kind: 'domain' },
+  { id: 'console-network', title: 'CONSOLE ERRORS & FAILED REQUESTS', kind: 'domain' },
   { id: 'workflow-testing', title: 'WORKFLOW TESTING', kind: 'domain' },
   { id: 'defect-risk-summary', title: 'DEFECT / RISK SUMMARY', kind: 'analysis' },
   { id: 'failure-analysis', title: 'FAILURE ANALYSIS', kind: 'analysis' },
@@ -95,6 +108,17 @@ export interface MasterReportSection {
   lists: string[];
   limitations: string[];
   evidence: MasterEvidenceRef[];
+  subsections?: MasterSubsection[];
+}
+
+export interface MasterSubsection {
+  id: string;
+  title: string;
+  status: string;
+  paragraphs: string[];
+  fields: Array<{ label: string; value: string }>;
+  tables: MasterTable[];
+  lists: string[];
 }
 
 export interface MasterReportModel {
@@ -114,6 +138,19 @@ export interface MasterReportModel {
   summary: MasterNormalizedSummary;
   sections: MasterReportSection[];
   allure: { available: boolean; href: string; note: string };
+  /** Normalized SEO engine output when reports/seo/engine.json exists. */
+  seo?: {
+    executionId: string;
+    target: string;
+    overallStatus: string;
+    coveragePercent: number | null;
+    criticalFailCount: number;
+    scoreNote: string;
+    passed: boolean;
+    pagesAnalyzed: number;
+  } | null;
+  /** Canonical non-passing attempts. Absent until report publication attaches the catalog. */
+  findingsCatalog?: import('../../reporting/findings-catalog').FindingsCatalog | null;
 }
 
 export interface BuildMasterReportInput {
@@ -150,10 +187,18 @@ interface FindingLike {
   impact?: string;
   page?: string;
   pagePath?: string;
+  viewport?: string;
+  viewportSize?: string;
+  affectedElement?: string;
+  screenshot?: string;
+  kind?: string;
+  selector?: string;
   expected?: string;
   actual?: string;
   detail?: string;
   title?: string;
+  findingType?: string;
+  sourceBasis?: string;
   classification?: string;
   ownerClassification?: string;
   error?: string;
@@ -186,8 +231,33 @@ function readModuleJson<T>(ctx: ArtifactCtx, key: string, fileName: string): T |
   return readJsonIfExists<T>(path.join(moduleDir(ctx, key), fileName));
 }
 
+function moduleFindingRows(ctx: ArtifactCtx, key: string, summaryFindings: FindingLike[] | undefined): FindingLike[] {
+  const file = readModuleJson<{ findings?: FindingLike[] }>(ctx, key, 'findings.json');
+  return recordedFindings(summaryFindings, file);
+}
+
 function fileExistsInModule(ctx: ArtifactCtx, key: string, fileName: string): boolean {
   return fs.existsSync(path.join(moduleDir(ctx, key), fileName));
+}
+
+function loadCanonicalSummaryForReport(
+  ctx: ArtifactCtx,
+  executionId: string,
+  baseUrl: string
+): CanonicalRunSummary | null {
+  const local = readCanonicalSummary(path.join(ctx.reportsRoot, 'orchestrator', 'canonical-summary.json'));
+  if (local) return local;
+  if (path.resolve(ctx.reportsRoot) !== path.resolve(PATHS.reports.root)) return null;
+  const existing = readCanonicalSummary();
+  if (existing) return existing;
+  try {
+    return rebuildCanonicalResultsFromDisk({
+      runId: executionId !== NOT_AVAILABLE ? executionId : undefined,
+      targetUrl: baseUrl !== NOT_AVAILABLE ? baseUrl : undefined,
+    }).summary;
+  } catch {
+    return null;
+  }
 }
 
 function stageMap(ctx: ArtifactCtx): Map<string, StageLike> {
@@ -314,12 +384,13 @@ function countBy(findings: FindingLike[], key: (row: FindingLike) => string): Re
 
 function findingsTable(findings: FindingLike[], emptyReason: string): MasterTable {
   return {
-    headers: ['ID / rule', 'Page', 'Status', 'Severity / impact', 'Expected', 'Actual / detail'],
+    headers: ['ID / rule', 'Page', 'Finding type', 'Status', 'Severity / impact', 'Expected', 'Actual / detail'],
     rows: findings.map((row) => [
       row.id && row.rule && row.id !== row.rule
         ? `${asText(row.id)} (${asText(row.rule)})`
         : asText(row.id ?? row.rule ?? row.testId),
       asText(row.page ?? row.pagePath),
+      asText(row.findingType),
       asText(row.status),
       asText(row.severity ?? row.impact),
       asText(row.expected),
@@ -354,6 +425,7 @@ function collectModuleFindings(ctx: ArtifactCtx): Array<{ area: string; findings
     ['Security', 'security', 'summary.json'],
     ['SEO', 'seo', 'summary.json'],
     ['Content', 'content', 'summary.json'],
+    ['Console & Network', 'console-network', 'summary.json'],
     ['Responsive', 'responsive', 'summary.json'],
   ];
   return modules.map(([area, key, file]) => ({
@@ -417,6 +489,28 @@ function collectLimitations(ctx: ArtifactCtx, coverage: CoverageReport | Coverag
     lines.push(
       postmanSummary.note ??
         'API suite is REQUIRES_CONFIGURATION: no documented API URL. This is not a product PASS.'
+    );
+  }
+  const authOrchestration = readModuleJson<AuthenticationOrchestrationRecord>(
+    ctx,
+    'discovery',
+    'authentication-orchestration.json'
+  );
+  if (authOrchestration?.authenticationRequired) {
+    lines.push(
+      `Authentication required — protected testing ${authOrchestration.protectedTesting.status}. ${authOrchestration.protectedTesting.reason}`
+    );
+  }
+  const authCoverage = readModuleJson<AuthenticationCoverageReport>(ctx, 'coverage', 'authentication-coverage.json');
+  if (authCoverage?.hasResidualGaps) {
+    lines.push(
+      'Authentication coverage recorded residual gaps (BLOCKED/untested protected routes). See AUTHENTICATION section — not treated as full coverage.'
+    );
+  }
+  const authLifecycle = readModuleJson<{ failCount?: number }>(ctx, 'auth', 'summary.json');
+  if ((authLifecycle?.failCount ?? 0) > 0) {
+    lines.push(
+      `Session lifecycle recorded ${authLifecycle?.failCount} FAIL scenario(s) — see AUTHENTICATION → Session lifecycle scenarios.`
     );
   }
   return [...new Set(lines.filter((line) => line.trim()))];
@@ -484,12 +578,14 @@ export function buildMasterReportModel(input: BuildMasterReportInput = {}): Mast
   const qualityGate = loadQualityGate(ctx);
   const failures = loadFailures(ctx);
   const retest = loadRetest(ctx);
+  const canonical = loadCanonicalSummaryForReport(ctx, executionId, baseUrl);
   const summary = buildMasterNormalizedSummary({
     coverage,
     qualityGate,
     stages: [...stages.values()],
     failures,
     retest,
+    canonical,
     moduleFindings: collectModuleFindings(ctx),
     projectName,
     baseUrl,
@@ -547,6 +643,17 @@ export function buildMasterReportModel(input: BuildMasterReportInput = {}): Mast
     ? path.relative(folderPath || reportsRoot, allureIndex as string).replace(/\\/g, '/')
     : NOT_AVAILABLE;
 
+  const seoEngine = readModuleJson<{
+    executionId?: string;
+    target?: string;
+    overallStatus?: string;
+    passed?: boolean;
+    pagesAnalyzed?: number;
+    criticalFailCount?: number;
+    scoreNote?: string;
+    coverage?: { percent?: number | null };
+  }>(ctx, 'seo', 'engine.json');
+
   return {
     generatedAt: identity?.startTime ?? metadata?.startTime ?? NOT_AVAILABLE,
     timezone: PKT_TIMEZONE,
@@ -570,6 +677,18 @@ export function buildMasterReportModel(input: BuildMasterReportInput = {}): Mast
         ? 'Allure HTML for this execution only — see allure/report/index.html. Module findings are embedded in this master report; Allure is a supporting viewer.'
         : 'Allure report/index.html was not present for this execution. Status NOT_EXECUTED — results were not invented.',
     },
+    seo: seoEngine
+      ? {
+          executionId: asText(seoEngine.executionId),
+          target: asText(seoEngine.target),
+          overallStatus: asText(seoEngine.overallStatus),
+          coveragePercent: typeof seoEngine.coverage?.percent === 'number' ? seoEngine.coverage.percent : null,
+          criticalFailCount: typeof seoEngine.criticalFailCount === 'number' ? seoEngine.criticalFailCount : 0,
+          scoreNote: asText(seoEngine.scoreNote),
+          passed: seoEngine.passed === true,
+          pagesAnalyzed: typeof seoEngine.pagesAnalyzed === 'number' ? seoEngine.pagesAnalyzed : 0,
+        }
+      : null,
   };
 }
 
@@ -624,8 +743,12 @@ function buildSection(
       return buildTestScope(def, number, ctx, shared);
     case 'application-discovery':
       return buildDiscovery(def, number, ctx, shared.stages);
+    case 'authentication':
+      return buildAuthentication(def, number, ctx, shared.stages, shared.executionId, shared.coverage);
     case 'coverage':
       return buildCoverage(def, number, shared.coverage, shared.summary);
+    case 'website-intelligence':
+      return buildWebsiteIntelligence(def, number, ctx, shared);
     case 'functional-ui-e2e':
       return buildFunctionalUi(def, number, ctx, shared.stages);
     case 'responsive-testing':
@@ -648,6 +771,8 @@ function buildSection(
       return buildSeo(def, number, ctx, shared.stages);
     case 'content-qa':
       return buildContent(def, number, ctx, shared.stages);
+    case 'console-network':
+      return buildConsoleNetwork(def, number, ctx, shared.stages);
     case 'workflow-testing':
       return buildWorkflows(def, number, ctx, shared.stages);
     case 'defect-risk-summary':
@@ -766,11 +891,15 @@ function buildExecutiveSummary(
       { label: 'Total Tests', value: asCount(kpis.totalTests) },
       { label: 'Executed', value: asCount(kpis.executed) },
       { label: 'Passed', value: asCount(kpis.passed) },
-      { label: 'Failed', value: asCount(kpis.failed) },
+      { label: 'Failed (product)', value: asCount(kpis.failed) },
+      { label: 'Error (automation)', value: asCount(kpis.errorAutomation) },
+      { label: 'Error (environment)', value: asCount(kpis.errorEnvironment) },
+      { label: 'Needs review', value: asCount(kpis.needsReview) },
       { label: 'Blocked', value: asCount(kpis.blocked) },
       { label: 'Not Tested', value: asCount(kpis.notTested) },
       { label: 'Coverage %', value: kpis.coveragePercent == null ? NOT_AVAILABLE : `${kpis.coveragePercent}%` },
-      { label: 'Pass Rate %', value: kpis.passRatePercent == null ? NOT_AVAILABLE : `${kpis.passRatePercent}%` },
+      { label: 'Pass Rate %', value: kpis.passRateLabel ?? (kpis.passRatePercent == null ? NOT_AVAILABLE : `${kpis.passRatePercent}%`) },
+      { label: 'Product execution coverage', value: kpis.productExecutionCoverageLabel ?? NOT_AVAILABLE },
     ],
     tables: [
       {
@@ -872,6 +1001,94 @@ function countInputs(byType: Record<string, number>): number {
     .reduce((sum, [, count]) => sum + count, 0);
 }
 
+function buildAuthentication(
+  def: (typeof MASTER_SECTION_DEFS)[number],
+  number: number | string,
+  ctx: ArtifactCtx,
+  stages: Map<string, StageLike>,
+  executionId: string,
+  coverage: CoverageReport | CoverageSummary | null
+): MasterReportSection {
+  const stage = stageStatus(stages, 'discovery');
+  const orchestration = readModuleJson<AuthenticationOrchestrationRecord>(
+    ctx,
+    'discovery',
+    'authentication-orchestration.json'
+  );
+  const authCoverageFile = readModuleJson<AuthenticationCoverageReport>(ctx, 'coverage', 'authentication-coverage.json');
+  const authCoverageEmbedded =
+    coverage && 'authenticationCoverage' in coverage ? coverage.authenticationCoverage ?? null : null;
+  const authCoverage = authCoverageFile ?? authCoverageEmbedded;
+  const discovery = readModuleJson<DiscoveryResult>(ctx, 'discovery', 'discovery.json');
+
+  const body = buildAuthenticationSectionBody({
+    orchestration,
+    authCoverage,
+    discovery,
+    executionId,
+  });
+  if (!body) {
+    return notExecuted(
+      def,
+      number,
+      stage?.reason
+        ? `Authentication artifacts were not present (${stage?.status ?? 'NOT_EXECUTED'}: ${stage.reason}).`
+        : 'authentication-orchestration.json and authentication-coverage.json were not present. Authentication outcomes were not invented.',
+      stage
+    );
+  }
+  return section(def, number, body);
+}
+
+function buildWebsiteIntelligence(
+  def: (typeof MASTER_SECTION_DEFS)[number],
+  number: number | string,
+  ctx: ArtifactCtx,
+  shared: {
+    baseUrl: string;
+    overallStatus: string;
+    stages: Map<string, StageLike>;
+    qualityGate: QualityGateResult | null;
+  }
+): MasterReportSection {
+  try {
+    const body = buildIntelligenceSectionBody({
+      reportsRoot: ctx.reportsRoot,
+      folderPath: ctx.folderPath,
+      preferHistoryModules: ctx.preferHistoryModules,
+      stages: shared.stages,
+      baseUrl: shared.baseUrl,
+      overallStatus: shared.overallStatus,
+      qualityGateStatus: asText(shared.qualityGate?.status),
+    });
+    if (!body) {
+      return notExecuted(
+        def,
+        number,
+        'reports/intelligence/site-classification.json and execution-plan.json were not present. Classification and planned modules were not invented.'
+      );
+    }
+    return section(def, number, body);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return section(def, number, {
+      status: 'WARNING',
+      dataAvailable: false,
+      unavailableReason: message,
+      summaryText: `WARNING. Classification section could not be built (${message}). Other suite sections were not blocked and results were not invented.`,
+      paragraphs: [
+        'WARNING',
+        'Website classification section failed to render from artifacts. This is not a website PASS or FAIL.',
+        message,
+      ],
+      fields: [{ label: 'Status', value: 'WARNING' }],
+      tables: [],
+      lists: [],
+      evidence: [],
+    });
+  }
+}
+
 function buildCoverage(
   def: (typeof MASTER_SECTION_DEFS)[number],
   number: number | string,
@@ -882,7 +1099,10 @@ function buildCoverage(
     return notExecuted(def, number, 'reports/coverage/coverage.json and summary.json were not present. Coverage % was not invented.');
   }
   const totals = 'totals' in coverage ? coverage.totals : null;
+  const authCoverage =
+    'authenticationCoverage' in coverage ? coverage.authenticationCoverage ?? null : null;
   const dimensions = coverage.dimensions ?? [];
+  const exploration = readExplorationBuckets();
   const wanted = [
     'page',
     'route',
@@ -912,20 +1132,41 @@ function buildCoverage(
             ? 'Coverage = items with status TESTED or FAILED ÷ testable items. Pass rate is not coverage.'
             : NOT_AVAILABLE
       ),
-    ],
+      authCoverage?.hasResidualGaps
+        ? 'Authentication residual gaps were recorded — protected route counts and checkpoint status are in the AUTHENTICATION section (before this section).'
+        : '',
+      ...('notes' in coverage && Array.isArray(coverage.notes)
+        ? coverage.notes.filter((note) => note.includes('Exploratory scenarios'))
+        : []),
+    ].filter(Boolean),
     fields: [
       { label: 'Total discovered areas', value: asCount(totals?.discoveredItems ?? dimensions.length) },
-      { label: 'TESTED', value: asCount(normalized?.kpis.passed ?? totals?.testedCount) },
-      { label: 'NOT TESTED', value: asCount(normalized?.kpis.notTested ?? totals?.uncoveredItems ?? (coverage as CoverageSummary).uncoveredCount) },
-      { label: 'BLOCKED', value: asCount(normalized?.kpis.blocked ?? totals?.blockedCount ?? (coverage as CoverageSummary).blockedCount) },
+      { label: 'TESTED', value: asCount(totals?.testedCount ?? (coverage as CoverageSummary).testedCount) },
+      { label: 'NOT TESTED', value: asCount(totals?.uncoveredItems ?? (coverage as CoverageSummary).uncoveredCount) },
+      { label: 'BLOCKED', value: asCount(totals?.blockedCount ?? (coverage as CoverageSummary).blockedCount) },
       { label: 'Coverage %', value: asCount(normalized?.kpis.coveragePercent ?? totals?.itemCoveragePercent ?? (coverage as CoverageSummary).itemCoveragePercent) },
       { label: 'Item coverage %', value: asCount(totals?.itemCoveragePercent ?? (coverage as CoverageSummary).itemCoveragePercent) },
       { label: 'Scope coverage %', value: asCount(totals?.scopeCoveragePercent ?? (coverage as CoverageSummary).scopeCoveragePercent) },
       { label: 'Testable items', value: asCount(totals?.testableItems ?? (coverage as CoverageSummary).testableItems) },
       { label: 'Covered (TESTED + FAILED)', value: asCount(totals?.testedItems ?? (coverage as CoverageSummary).coveredItems) },
       { label: 'Complete (100% claim)', value: String(totals?.complete ?? (coverage as CoverageSummary).complete ?? false) },
+      { label: 'Exploratory generated (not executed)', value: String(exploration.generated) },
+      { label: 'Exploratory executed', value: String(exploration.executed) },
+      { label: 'Exploratory approved', value: String(exploration.approved) },
     ],
     tables: [
+      {
+        caption: 'Exploratory scenarios (not official item coverage)',
+        emptyReason: 'Exploratory scenario buckets were not available.',
+        headers: ['Bucket', 'Count', 'Official coverage'],
+        rows: [
+          ['Generated (not executed)', String(exploration.generated), 'no'],
+          ['Executed (passed or failed evidence)', String(exploration.executed), 'no'],
+          ['Approved (human review only)', String(exploration.approved), 'no'],
+          ['Blocked', String(exploration.blocked), 'no'],
+          ['Requires review (unknown expectation)', String(exploration.requiresReview), 'no'],
+        ],
+      },
       {
         caption: 'Required coverage dimensions',
         headers: ['Dimension', 'Discovered', 'Testable', 'Covered', 'Uncovered', 'Coverage %', 'TESTED', 'FAILED', 'BLOCKED', 'N/A', 'UNTESTABLE', 'UNCOVERED'],
@@ -995,10 +1236,34 @@ function buildFunctionalUi(
     );
   }
 
+  const reportBase = ctx.identity?.baseUrl && ctx.identity.baseUrl !== NOT_AVAILABLE ? ctx.identity.baseUrl : '';
+  let policy = null;
+  if (reportBase) {
+    try {
+      policy = buildTargetPolicy({
+        projectId: loadConfig().project?.id ?? 'default',
+        environmentName: String(ctx.metadata?.environment ?? loadConfig().environment?.active ?? 'development'),
+        baseUrl: reportBase,
+        config: loadConfig().targetPolicy,
+      });
+    } catch {
+      policy = null;
+    }
+  }
   const executions = [
     ...((e2e?.failureDetails?.executions ?? []) as Array<Record<string, unknown>>),
     ...((generated?.failureDetails?.executions ?? []) as Array<Record<string, unknown>>),
-  ];
+  ].filter((row) => {
+    if (!policy) return !String(row.specFile ?? '').endsWith('home.spec.ts') && !String(row.specFile ?? '').endsWith('login-fields.spec.ts');
+    return executionBelongsToProject(
+      {
+        specFile: typeof row.specFile === 'string' ? row.specFile : null,
+        title: typeof row.title === 'string' ? row.title : null,
+        targetUrl: reportBase,
+      },
+      policy
+    ).include;
+  });
   const browsers = [...(e2e?.browsers ?? []), ...(generated?.browsers ?? [])];
 
   return section(def, number, {
@@ -1040,7 +1305,7 @@ function buildFunctionalUi(
             asText(row.projectName),
             asText(assertion.expected),
             asText(assertion.actual),
-            asText(row.errorMessage).slice(0, 400),
+            redactReportText(asText(row.errorMessage)).slice(0, 400),
           ];
         }),
         emptyReason: 'No failed UI executions were recorded in suite summaries (passing titles are in the Playwright JSON, not duplicated here as invented scenarios).',
@@ -1078,11 +1343,13 @@ function buildResponsive(
   if (!summary) {
     return notExecuted(def, number, 'reports/responsive/summary.json was not present.');
   }
+  const failed = moduleFindingRows(ctx, 'responsive', summary.findings).filter((row) => row.status === 'FAIL');
+  const gap = findingCountGap(summary.failureCount, failed.length);
   return section(def, number, {
     status: asText(stage?.status, suiteStatusFromSummary(summary, 'RECORDED')),
     dataAvailable: true,
     unavailableReason: '',
-    paragraphs: [asText(summary.note), asText(summary.testingMode)],
+    paragraphs: [asText(summary.note), asText(summary.testingMode), gap ?? ''].filter(Boolean),
     fields: [
       { label: 'Real device testing', value: summary.realDeviceTesting ? 'true' : 'false' },
       { label: 'Failure count', value: asCount(summary.failureCount) },
@@ -1101,7 +1368,19 @@ function buildResponsive(
         ]),
         emptyReason: 'No viewport rows were present.',
       },
-      findingsTable(summary.findings ?? [], 'No responsive findings rows were present.'),
+      {
+        caption: 'Failed responsive checks',
+        headers: ['Page', 'Viewport', 'Element', 'Expected', 'Actual', 'Screenshot'],
+        rows: failed.map((row) => [
+          asText(row.page ?? row.pagePath),
+          [asText(row.viewport), asText(row.viewportSize)].filter((value) => value !== NOT_AVAILABLE).join(' ') || NOT_AVAILABLE,
+          asText(row.affectedElement),
+          asText(row.expected),
+          asText(row.actual ?? row.detail),
+          row.screenshot ? asText(row.screenshot) : 'not_captured',
+        ]),
+        emptyReason: 'No responsive FAIL rows were present in summary.findings or findings.json.',
+      },
     ],
     lists: [],
     evidence: [],
@@ -1128,6 +1407,8 @@ function buildCrossBrowser(
     return notExecuted(def, number, 'reports/cross-browser/summary.json was not present.');
   }
   const engines = ['chromium', 'firefox', 'webkit'];
+  const findings = moduleFindingRows(ctx, 'cross-browser', summary.failures);
+  const launchSkips = summary.skippedBrowsers ?? [];
   return section(def, number, {
     status: asText(stage?.status, suiteStatusFromSummary(summary, 'RECORDED')),
     dataAvailable: true,
@@ -1156,6 +1437,23 @@ function buildCrossBrowser(
         }),
         emptyReason: 'No engine totals were present.',
       },
+      {
+        caption: 'Launch and installation (not compatibility defects)',
+        headers: ['Browser', 'Result'],
+        rows: launchSkips.map((browser) => [asText(browser), 'NOT_EXECUTED — browser was not launched']),
+        emptyReason: 'No browser launch or installation skips were recorded.',
+      },
+      {
+        caption: 'Compatibility findings (desktop engines only — WebKit is not iOS Safari)',
+        headers: ['Kind', 'Title', 'Status', 'Detail'],
+        rows: findings.map((row) => [
+          asText(row.kind ?? row.findingType),
+          asText(row.title ?? row.id),
+          asText(row.status),
+          asText(row.detail ?? row.actual ?? row.errorMessage).slice(0, 400),
+        ]),
+        emptyReason: 'No compatibility finding rows were present in summary or findings.json.',
+      },
     ],
     lists: [],
     evidence: [],
@@ -1174,6 +1472,8 @@ function buildVisual(
     applicability?: Array<{ id?: string; name?: string; status?: string; reason?: string }>;
     diffs?: Array<{ page?: string; diffPercent?: string; threshold?: string; baselinePath?: string; actualPath?: string; diffPath?: string }>;
     evidenceFiles?: string[];
+    baselineOutcome?: string;
+    baselineOutcomeReason?: string;
   }>(ctx, 'visual', 'summary.json');
   const stage = stageStatus(stages, 'visual');
   if (!summary) {
@@ -1184,7 +1484,11 @@ function buildVisual(
     dataAvailable: true,
     unavailableReason: '',
     paragraphs: [asText(summary.note, 'Visual comparison against committed baselines. Missing diffs are not invented.')],
-    fields: [{ label: 'Passed', value: String(summary.passed) }],
+    fields: [
+      { label: 'Passed', value: String(summary.passed) },
+      { label: 'Baseline outcome', value: asText(summary.baselineOutcome, 'NEEDS_REVIEW') },
+      { label: 'Baseline reason', value: asText(summary.baselineOutcomeReason) },
+    ],
     tables: [
       {
         caption: 'Applicability',
@@ -1251,8 +1555,14 @@ function buildAccessibility(
       { label: 'Serious', value: asCount(summary.byImpact?.serious) },
       { label: 'Moderate', value: asCount(summary.byImpact?.moderate) },
       { label: 'Minor', value: asCount(summary.byImpact?.minor) },
+      { label: 'Manual assistive-technology review', value: 'NOT_EXECUTED' },
     ],
-    tables: [findingsTable(summary.findings ?? [], 'No accessibility findings were present.')],
+    tables: [
+      findingsTable(
+        moduleFindingRows(ctx, 'accessibility', summary.findings),
+        'No accessibility findings were present. Automated checks are not a WCAG certification.'
+      ),
+    ],
     lists: [],
     limitations: [asText(summary.disclaimer), asText(summary.testingMode), ...(summary.limitations ?? [])].filter(
       (line) => line && line !== NOT_AVAILABLE
@@ -1389,7 +1699,7 @@ function buildCorrelation(
     dataAvailable: true,
     unavailableReason: '',
     paragraphs: [
-      'UI/API correlation uses only discovered XHR or documented workflows.correlated pairs. JSONPlaceholder is not forced into the UI.',
+      'UI/API correlation uses only discovered XHR or documented workflows.correlated pairs. A documented API is not forced into the UI.',
     ],
     fields: [
       { label: 'Correlation used', value: String(Boolean(summary.correlationUsed)) },
@@ -1571,27 +1881,60 @@ function buildSeo(
   const summary = readModuleJson<{
     passed?: boolean;
     failCount?: number;
+    passCount?: number;
+    warningCount?: number;
+    notTestedCount?: number;
+    blockedCount?: number;
+    pagesAnalyzed?: number;
     findings?: FindingLike[];
     disclaimer?: string;
     limitations?: string[];
     bySeverity?: Record<string, number>;
+    coveragePercent?: number | null;
+    criticalFailCount?: number;
+    overallStatus?: string;
+    scoreNote?: string;
   }>(ctx, 'seo', 'summary.json');
+  const sectionsFile = readModuleJson<{
+    subsections?: MasterSubsection[];
+    limitations?: string[];
+    scoreNote?: string;
+    criticalFailCount?: number;
+    coveragePercent?: number | null;
+  }>(ctx, 'seo', 'report-sections.json');
   const stage = stageStatus(stages, 'seo');
-  if (!summary) {
+  if (!summary && !sectionsFile) {
     return notExecuted(def, number, 'reports/seo/summary.json was not present.');
   }
+  const subsections = sectionsFile?.subsections ?? [];
   return section(def, number, {
-    status: asText(stage?.status, suiteStatusFromSummary(summary, 'RECORDED')),
+    status: asText(summary?.overallStatus, asText(stage?.status, suiteStatusFromSummary(summary ?? null, 'RECORDED'))),
     dataAvailable: true,
     unavailableReason: '',
-    paragraphs: [asText(summary.disclaimer)],
+    summaryText: asText(summary?.scoreNote, sectionsFile?.scoreNote ?? ''),
+    paragraphs: [asText(summary?.disclaimer)],
     fields: [
-      { label: 'FAIL count', value: asCount(summary.failCount) },
-      { label: 'High / medium / low / info', value: `${asCount(summary.bySeverity?.high)} / ${asCount(summary.bySeverity?.medium)} / ${asCount(summary.bySeverity?.low)} / ${asCount(summary.bySeverity?.info)}` },
+      { label: 'Overall status', value: asText(summary?.overallStatus) },
+      { label: 'FAIL count', value: asCount(summary?.failCount) },
+      { label: 'PASS count', value: asCount(summary?.passCount) },
+      { label: 'WARNING count', value: asCount(summary?.warningCount) },
+      { label: 'NOT_TESTED count', value: asCount(summary?.notTestedCount) },
+      { label: 'BLOCKED count', value: asCount(summary?.blockedCount) },
+      { label: 'Critical failures', value: asCount(summary?.criticalFailCount ?? sectionsFile?.criticalFailCount) },
+      {
+        label: 'Coverage %',
+        value:
+          typeof (summary?.coveragePercent ?? sectionsFile?.coveragePercent) === 'number'
+            ? String(summary?.coveragePercent ?? sectionsFile?.coveragePercent)
+            : NOT_AVAILABLE,
+      },
+      { label: 'High / medium / low / info', value: `${asCount(summary?.bySeverity?.high)} / ${asCount(summary?.bySeverity?.medium)} / ${asCount(summary?.bySeverity?.low)} / ${asCount(summary?.bySeverity?.info)}` },
     ],
-    tables: [findingsTable(summary.findings ?? [], 'No SEO findings were present.')],
-    lists: summary.limitations ?? [],
+    tables: subsections.length ? [] : [findingsTable(summary?.findings ?? [], 'No SEO findings were present.')],
+    lists: [],
+    limitations: sectionsFile?.limitations ?? summary?.limitations ?? [],
     evidence: [],
+    subsections,
   });
 }
 
@@ -1639,6 +1982,54 @@ function buildContent(
     ],
     tables: [findingsTable(summary?.findings ?? [], 'No content findings were present.')],
     lists: summary?.limitations ?? [],
+    evidence: [],
+  });
+}
+
+function buildConsoleNetwork(
+  def: (typeof MASTER_SECTION_DEFS)[number],
+  number: number | string,
+  ctx: ArtifactCtx,
+  stages: Map<string, StageLike>
+): MasterReportSection {
+  const summary = readModuleJson<{
+    status?: string;
+    pagesChecked?: number;
+    pagesNotRun?: number;
+    failCount?: number;
+    passCount?: number;
+    notRunCount?: number;
+    findings?: FindingLike[];
+    disclaimer?: string;
+    limitations?: string[];
+  }>(ctx, 'console-network', 'summary.json');
+  const stage = stageStatus(stages, 'console-network');
+  if (!summary) {
+    return notExecuted(def, number, 'reports/console-network/summary.json was not present.', stage);
+  }
+  const notRun = summary.status !== 'PASS' && summary.status !== 'FAIL';
+  const findings = summary.findings ?? [];
+  return section(def, number, {
+    status: notRun ? 'NOT_EXECUTED' : summary.status!,
+    dataAvailable: true,
+    unavailableReason: notRun ? 'No page was checked — NOT_RUN, not a PASS.' : '',
+    paragraphs: [asText(summary.disclaimer)].filter(Boolean),
+    fields: [
+      { label: 'Module result', value: asText(summary.status) },
+      { label: 'Pages checked', value: asCount(summary.pagesChecked) },
+      { label: 'Pages NOT_RUN', value: asCount(summary.pagesNotRun) },
+      { label: 'FAIL count', value: asCount(summary.failCount) },
+      { label: 'PASS count', value: asCount(summary.passCount) },
+      { label: 'NOT_RUN count', value: asCount(summary.notRunCount) },
+      { label: 'Orchestrator stage', value: asText(stage?.status) },
+    ],
+    tables: [
+      findingsTable(
+        findings.filter((row) => row.status !== 'PASS'),
+        'No FAIL or NOT_RUN findings — every checked page had no console errors and no 4xx/5xx responses.'
+      ),
+    ],
+    lists: summary.limitations ?? [],
     evidence: [],
   });
 }
@@ -1694,12 +2085,33 @@ function buildFailures(
   if (!failures) {
     return notExecuted(def, number, 'reports/failures/summary.json was not present.', stage);
   }
+  const authOrchestration = readModuleJson<AuthenticationOrchestrationRecord>(
+    ctx,
+    'discovery',
+    'authentication-orchestration.json'
+  );
+  const authLifecycle = readModuleJson<{ failCount?: number }>(ctx, 'auth', 'summary.json');
+  const authFailureNote =
+    authOrchestration?.authenticationRequired &&
+    (authOrchestration.protectedTesting.status === 'BLOCKED' ||
+      authOrchestration.protectedTesting.status === 'MANUAL_ACTION_REQUIRED')
+      ? `Authentication blocked protected checks (${authOrchestration.protectedTesting.status}) — classify as BLOCKED / configuration, not undocumented product PASS. Detail: AUTHENTICATION section.`
+      : '';
+  const lifecycleFailureNote =
+    (authLifecycle?.failCount ?? 0) > 0
+      ? `Session lifecycle recorded ${authLifecycle?.failCount} FAIL — includes logout invalidation or post-logout access checks when executed.`
+      : '';
+  const recovery = readModuleJson<{
+    note?: string;
+    plans?: Array<{ failureId?: string; observation?: string; probableCause?: string; strategy?: string; originalStatus?: string; finalStatus?: string }>;
+  }>(ctx, 'failures', 'recovery.json');
+  const failureDefects = normalized.defects.filter((row) => row.fromFailures);
   return section(def, number, {
     status: asText(failures.outcome, asText(stage?.status, 'RECORDED')),
     dataAvailable: true,
     unavailableReason: '',
-    summaryText: `Analyzed ${asCount(failures.analyzed)} of ${asCount(failures.totalFailures)} recorded failures.`,
-    paragraphs: [],
+    summaryText: `${failureDefects.length} defect(s) grouped by root cause from ${asCount(failures.totalFailures)} raw failure row(s) (${asCount(failures.analyzed)} analyzed). Raw rows: reports/failures/summary.json.`,
+    paragraphs: [authFailureNote, lifecycleFailureNote, recovery?.note ?? ''].filter(Boolean),
     fields: Object.entries(failures.byOwnerClass ?? {}).map(([label, value]) => ({
       label: `Owner class ${label}`,
       value: String(value),
@@ -1707,47 +2119,41 @@ function buildFailures(
     tables: [
       {
         caption: 'Failure distribution',
-        headers: ['Category', 'Count'],
-        rows: normalized.failureDistribution.map((row) => [row.category, String(row.count)]),
+        headers: ['Category', 'Defects (root causes)', 'Raw failure rows'],
+        rows: normalized.failureDistribution.map((row) => [row.category, String(row.count), String(row.rawCount)]),
         emptyReason: 'Failure analysis recorded no non-zero classification buckets.',
       },
       {
-        caption: 'Failure records',
-        headers: [
-          'Failure ID',
-          'Test',
-          'Category',
-          'Error',
-          'URL',
-          'Step',
-          'Expected',
-          'Actual',
-          'Screenshot',
-          'Trace / log',
-          'Timestamp',
-        ],
-        rows: (failures.failures ?? []).map((row) => {
-          const shot = evidenceRef(ctx.folderPath, 'screenshot', row.evidence?.screenshotPath, row.id ?? 'screenshot');
-          const trace = evidenceRef(ctx.folderPath, 'trace', row.evidence?.tracePath, row.id ?? 'trace');
-          const log = evidenceRef(ctx.folderPath, 'log', row.evidence?.logPath, row.id ?? 'log');
-          return [
-            asText(row.id ?? row.testId),
-            asText(row.title ?? row.testId),
-            asText(row.classification ?? row.ownerClassification),
-            asText(row.evidence?.errorMessage ?? row.evidenceExcerpt).slice(0, 240),
-            NOT_AVAILABLE,
-            asText(row.evidence?.specFile ?? row.source),
-            NOT_AVAILABLE,
-            asText(row.evidence?.errorMessage ?? row.evidenceExcerpt).slice(0, 160),
-            shot.available ? shot.path : `UNAVAILABLE (${shot.path})`,
-            trace.available ? trace.path : log.available ? log.path : `UNAVAILABLE (${trace.path})`,
-            NOT_AVAILABLE,
-          ];
-        }),
+        caption: 'Recovery plans (original FAIL kept)',
+        headers: ['Failure ID', 'Observation', 'Probable cause', 'Strategy', 'Original status', 'Final status'],
+        rows: (recovery?.plans ?? []).slice(0, 20).map((row) => [
+          asText(row.failureId),
+          asText(row.observation),
+          asText(row.probableCause),
+          asText(row.strategy),
+          asText(row.originalStatus),
+          asText(row.finalStatus),
+        ]),
+        emptyReason: 'No recovery plan was written. Causes were not invented.',
+      },
+      {
+        caption: 'Defects by root cause (raw rows stay in reports/failures/summary.json)',
+        headers: ['Defect', 'Area', 'Root cause', 'Affects', 'Browsers', 'Raw rows', 'Evidence'],
+        rows: failureDefects.map((row) => [
+          row.id,
+          row.area,
+          row.description.slice(0, 240),
+          affectsLabel(row),
+          row.browsers.length ? row.browsers.join(', ') : NOT_AVAILABLE,
+          rawRowsLabel(row),
+          row.evidence,
+        ]),
         emptyReason: 'Failure analysis recorded no failure rows.',
       },
     ],
-    lists: normalized.failureDistribution.map((row) => `${row.category}: ${row.count}`),
+    lists: normalized.failureDistribution.map(
+      (row) => `${row.category}: ${row.count} defect(s) from ${row.rawCount} raw failure row(s)`
+    ),
     evidence: (failures.failures ?? []).flatMap((row) => [
       evidenceRef(ctx.folderPath, 'screenshot', row.evidence?.screenshotPath, asText(row.id)),
       evidenceRef(ctx.folderPath, 'video', row.evidence?.videoPath, asText(row.id)),
@@ -1793,6 +2199,17 @@ function buildRetest(
   });
 }
 
+function affectsLabel(row: MasterNormalizedSummary['defects'][number]): string {
+  if (!row.rawIds.length) return NOT_AVAILABLE;
+  return row.pages.length ? `affects ${row.pages.length} page(s)` : 'page not recorded';
+}
+
+function rawRowsLabel(row: MasterNormalizedSummary['defects'][number]): string {
+  if (!row.rawIds.length) return NOT_AVAILABLE;
+  const shown = row.rawIds.slice(0, 5).join(', ');
+  return row.rawIds.length > 5 ? `${row.rawIds.length}: ${shown}, …` : `${row.rawIds.length}: ${shown}`;
+}
+
 function buildDefects(
   def: (typeof MASTER_SECTION_DEFS)[number],
   number: number | string,
@@ -1809,17 +2226,18 @@ function buildDefects(
     status: 'RECORDED',
     dataAvailable: true,
     unavailableReason: '',
-    summaryText:
-      'Defects are taken from the quality gate, recorded failures, module FAIL/BLOCKED findings, and coverage risk areas. Severity is documented or Unclassified.',
+    summaryText: `${normalized.defects.length} defect(s). Defects are taken from the quality gate, recorded failures, module FAIL/BLOCKED findings, and coverage risk areas. Failures and findings are grouped by root cause (one rule on one selector, or one identical error message) — raw rows stay in the JSON artifacts. Severity is documented or Unclassified.`,
     paragraphs: [],
     fields: groups.map((group) => ({ label: group, value: String(normalized.defectsByGroup[group].length) })),
     tables: groups.map((group) => ({
       caption: group,
-      headers: ['ID', 'Area', 'Description', 'Severity', 'Status', 'Evidence'],
+      headers: ['ID', 'Area', 'Description', 'Affects', 'Raw rows', 'Severity', 'Status', 'Evidence'],
       rows: normalized.defectsByGroup[group].map((row) => [
         row.id,
         row.area,
         row.description,
+        affectsLabel(row),
+        rawRowsLabel(row),
         row.severity,
         row.status,
         row.evidence,
@@ -1876,6 +2294,15 @@ function buildAssessment(
   }
 ): MasterReportSection {
   void ctx;
+  const effectiveness = readModuleJson<{
+    score?: number | null;
+    timeoutRate?: number | null;
+    durationMs?: number;
+    ran?: boolean;
+    counts?: Record<string, number>;
+    limitations?: string[];
+    exclusions?: string[];
+  }>(ctx, 'quality', 'effectiveness.json');
   const kpis = shared.summary.kpis;
   const gate = asText(shared.summary.release.gate ?? shared.qualityGate?.status ?? shared.overallStatus);
   const reasons = shared.summary.release.blockers.map((row) => row.detail);
@@ -1898,6 +2325,9 @@ function buildAssessment(
       { label: 'Failed', value: asCount(kpis.failed) },
       { label: 'Blocked', value: asCount(kpis.blocked) },
       { label: 'Not Tested', value: asCount(kpis.notTested) },
+      { label: 'Mutation score (not coverage)', value: effectiveness?.ran ? asCount(effectiveness.score) : 'NOT_RUN' },
+      { label: 'Mutation timeout rate', value: effectiveness?.ran ? asCount(effectiveness.timeoutRate) : NOT_AVAILABLE },
+      { label: 'Mutation duration ms', value: effectiveness?.ran ? asCount(effectiveness.durationMs) : NOT_AVAILABLE },
     ],
     tables: [
       {
@@ -1910,8 +2340,20 @@ function buildAssessment(
         ]),
         emptyReason: 'Quality gate artifact was not present.',
       },
+      {
+        caption: 'Effectiveness lab (owned TypeScript only)',
+        headers: ['Class', 'Count'],
+        rows: [
+          ['killed', asCount(effectiveness?.counts?.killed)],
+          ['survived', asCount(effectiveness?.counts?.survived)],
+          ['timed-out', asCount(effectiveness?.counts?.['timed-out'])],
+          ['invalid', asCount(effectiveness?.counts?.invalid)],
+          ['not-run', asCount(effectiveness?.counts?.['not-run'])],
+        ],
+        emptyReason: 'Effectiveness lab was not run. A mutation score was not invented.',
+      },
     ],
-    lists: shared.summary.limitations,
+    lists: [...shared.summary.limitations, ...(effectiveness?.limitations ?? [])],
     limitations: shared.summary.limitations,
     evidence: [],
   });
@@ -2033,25 +2475,35 @@ function buildRecommendedActionsSection(
   number: number | string,
   summary: MasterNormalizedSummary
 ): MasterReportSection {
-  const groups: Array<MasterNormalizedSummary['recommendedActions'][number]['priority']> = [
-    'RELEASE BLOCKING',
-    'HIGH PRIORITY',
-    'FOLLOW-UP',
-  ];
+  const severities: Array<MasterNormalizedSummary['recommendedActions'][number]['severity']> = ['High', 'Medium', 'Low'];
+  const unremediated = summary.unremediatedDefectIds;
+  const urlCell = (row: MasterNormalizedSummary['recommendedActions'][number]): string => {
+    if (!row.affectedUrls.length) return 'page not recorded';
+    const shown = row.affectedUrls.slice(0, 5).join(', ');
+    const more = row.affectedUrls.length > 5 ? ` +${row.affectedUrls.length - 5} more` : '';
+    return `${row.affectedPageCount} page(s): ${shown}${more}`;
+  };
   return section(def, number, {
-    status: summary.recommendedActions.length ? 'RECORDED' : 'RECORDED',
+    status: 'RECORDED',
     dataAvailable: true,
     unavailableReason: '',
-    summaryText: 'Actions are generated only from recorded defects and quality-gate reasons.',
-    paragraphs: [],
-    fields: [],
-    tables: groups.map((priority) => ({
-      caption: priority,
-      headers: ['#', 'ID', 'Area', 'Problem', 'Suggested action'],
+    summaryText: `${summary.recommendedActions.length} action(s), one per root-cause defect with a rule-based fix from config/remediation.json. Severity is High / Medium / Low from the same file. Quality-gate and coverage-risk rows only restate a status — they stay in the defect list.`,
+    paragraphs: unremediated.length
+      ? [
+          `${unremediated.length} defect(s) have no rule-based fix in config/remediation.json, so no fix is suggested: ${unremediated.join(', ')}.`,
+        ]
+      : [],
+    fields: severities.map((severity) => ({
+      label: severity,
+      value: String(summary.recommendedActions.filter((row) => row.severity === severity).length),
+    })),
+    tables: severities.map((severity) => ({
+      caption: severity,
+      headers: ['#', 'Defect', 'What failed', 'Affected URLs', 'Fix'],
       rows: summary.recommendedActions
-        .filter((row) => row.priority === priority)
-        .map((row) => [String(row.index), row.defectOrTestId, row.area, row.problem, row.suggestedAction]),
-      emptyReason: `No ${priority.toLowerCase()} recommendations were generated from recorded defects.`,
+        .filter((row) => row.severity === severity)
+        .map((row) => [String(row.index), row.defectOrTestId, row.whatFailed, urlCell(row), row.fix]),
+      emptyReason: `No ${severity.toLowerCase()}-severity defects have a configured fix.`,
     })),
     lists: [],
     evidence: [],

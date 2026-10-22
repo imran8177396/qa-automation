@@ -103,7 +103,7 @@ export const QA_ARCHITECTURE_STAGES: readonly ArchitectureStage[] = [
     module: 'scripts/orchestrator/phases.ts',
     wiredIntoQaAll: true,
     status: 'IMPLEMENTED',
-    note: '11 phase names in phases.ts; coverage-planning child writes planned checks — conceptual graph does not replace them',
+    note: '11 phase names in phases.ts; intelligence writes site-classification + execution-plan (refresh after auth merge); coverage-planning writes planned checks — conceptual graph does not replace them',
   },
   {
     id: 'change-risk-analysis',

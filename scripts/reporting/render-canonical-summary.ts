@@ -1,6 +1,7 @@
 import path from 'path';
 import { PATHS } from '../lib/paths';
 import type { CoverageReport } from '../coverage/types';
+import { groupByRootCause, membersFromFailure } from '../failures/root-cause';
 import type { FailureAnalysisSummary } from '../failures/types';
 import type { EnterpriseReportModel } from '../lib/qa-report/enterprise-model';
 import { reportQualityWarnings } from '../lib/qa-report/quality-checks';
@@ -36,6 +37,10 @@ function classifyDefectFamily(classification: string): string {
     default:
       return classification;
   }
+}
+
+function failureRootCauseCount(failures: FailureAnalysisSummary): number {
+  return groupByRootCause((failures.failures ?? []).flatMap((row) => membersFromFailure(row, row.source))).length;
 }
 
 export function renderCanonicalFinalReportMd(input: {
@@ -145,17 +150,19 @@ export function renderCanonicalFinalReportMd(input: {
     '',
     'Coverage = covered (TESTED + FAILED) ÷ testable discovered items. Pass rate is a different figure and is never used as coverage.',
     '',
+    `- Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${model.passRates.productFormatted}`,
     `- Testable items: ${totals.testableItems}`,
     `- Covered (TESTED + FAILED): ${totals.testedItems} (${totals.itemCoveragePercent}%)`,
     `- Uncovered: ${totals.uncoveredItems}`,
     `- Scenario coverage: ${totals.testedScenarios}/${totals.executableScenarios} (${totals.scenarioCoveragePercent}%)`,
-    `- Pass rate (not coverage): ${totals.passRatePercent ?? 'n/a'}%`,
+    `- Inventory executions passed / executed (not coverage, not the pass rate): ${totals.passRatePercent == null ? 'n/a' : `${totals.passRatePercent}%`}`,
     `- By status: TESTED ${totals.byStatus.TESTED} / FAILED ${totals.byStatus.FAILED} / BLOCKED ${totals.byStatus.BLOCKED} / UNTESTABLE ${totals.byStatus.UNTESTABLE} / UNCOVERED ${totals.byStatus.UNCOVERED}`,
     `- Executions: passed ${totals.passedExecutions}, failed ${totals.failedExecutions}, skipped ${totals.skippedExecutions}`,
     '',
     '## Failure analysis (not defect tickets)',
     '',
-    `- Classified failures: ${failures.totalFailures}`,
+    `- Classified failures (raw rows): ${failures.totalFailures}`,
+    `- Defects grouped by root cause: ${failureRootCauseCount(failures)} (one rule on one selector, or one identical error message; raw rows stay in reports/failures/summary.json)`,
     `- Analyzer classes: ${byClass.map(([label, count]) => `${label} ${count}`).join(', ') || 'none'}`,
     '',
     '| Analyzer class | Count | Reporting family |',

@@ -9,7 +9,7 @@ import type { RuntimeCorrelationEvidence } from './evidence';
 
 /**
  * Framework self-check: local fixture page clicks Load status → GET /api/status → UI shows ok.
- * Never claimed as Sauce Demo coverage. Never invents a Sauce Demo REST path.
+ * Never claimed as product-origin coverage. Never invents a REST path.
  */
 export async function runFixtureCorrelationSelfCheck(): Promise<RuntimeCorrelationEvidence> {
   const server = await startFixtureServer();

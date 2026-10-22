@@ -34,6 +34,28 @@ export interface SecuritySummary {
   findings: SecurityFinding[];
   disclaimer: string;
   limitations: string[];
+  /** Present only when security.zap.enabled is true. Omitted when ZAP is disabled. */
+  zap?: {
+    enabled: true;
+    scanner: string;
+    version: string | null;
+    profile: 'baseline' | 'full';
+    activeScan: boolean;
+    target: string;
+    status: 'completed' | 'incomplete' | 'failed' | 'timed-out' | 'blocked';
+    startedAt: string;
+    endedAt: string;
+    durationMs: number;
+    exitCode: number | null;
+    alertCount: number;
+    bySeverity: Record<'high' | 'medium' | 'low' | 'info', number>;
+    byConfidence: Record<'false-positive' | 'low' | 'medium' | 'high' | 'confirmed' | 'unknown', number>;
+    rawReport: string | null;
+    planFile: string | null;
+    logFile: string | null;
+    errors: string[];
+    skipped: string[];
+  };
 }
 
 export const SECURITY_DISCLAIMER =

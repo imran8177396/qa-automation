@@ -2,13 +2,21 @@ import { PATHS } from './lib/paths';
 import { logStep, logSuccess, logWarn } from './lib/logger';
 import { collectFailuresWithScans } from './failures/collect';
 import { buildFailureAnalysisSummary, writeFailureAnalysisReports } from './failures/report';
+import { buildRecoveryReport, writeRecoveryReport } from './recovery/recover';
 import { emptyOwnerCounts } from './failures/owner';
 import type { FailureAnalysisSummary, OwnerFailureClass } from './failures/types';
+import { rebuildCanonicalResultsFromDisk } from './core/results/collect';
 
 export function analyzeFailures(): FailureAnalysisSummary {
   const { evidence, scans } = collectFailuresWithScans();
   const summary = buildFailureAnalysisSummary(evidence, scans);
   writeFailureAnalysisReports(summary, PATHS.reports.failures);
+  writeRecoveryReport(buildRecoveryReport(summary.failures));
+  try {
+    rebuildCanonicalResultsFromDisk();
+  } catch {
+    /* Failure analysis still preserves original FAIL records. */
+  }
   return summary;
 }
 

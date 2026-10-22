@@ -5,20 +5,10 @@ import { resolveSafetyConfig } from './core/safety-policy';
 import { writePlannedUiChecks } from './planning/write-planned-checks';
 import { readJsonIfExists } from './discovery/write-json';
 import { runPlaywright } from './runners/playwright';
-import { DEFAULT_FIXTURE_PORT, ensureFixtureChildProcess } from './testing/serve-fixture-site';
 import { printCoverageSummary, runCoverage } from './coverage/run-coverage';
-import { isLoopbackUrl } from './orchestrator/resolve-url';
+import { ensureLoopbackFixtureForUrl } from './lib/ensure-loopback-fixture';
 import type { PageMap } from './discovery/page-map';
 import type { UiInventory } from './discovery/ui-scan';
-
-async function ensureLocalTarget(seedUrl: string): Promise<{ url: string; close: () => Promise<void> } | null> {
-  if (!isLoopbackUrl(seedUrl)) return null;
-  const port = Number(new URL(seedUrl).port || DEFAULT_FIXTURE_PORT);
-  const server = await ensureFixtureChildProcess(port);
-  if (server) logSuccess(`Fixture site listening at ${server.url} (child process)`);
-  else logWarn(`Fixture port ${port} already in use — assuming the discovered site is running`);
-  return server;
-}
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -36,14 +26,9 @@ async function main(): Promise<void> {
   const gated = checks.length - planned;
   logSuccess(`Planned ${checks.length} check(s) — ${planned} runnable, ${gated} not executed (safety/config/blocked)`);
 
-  const server = await ensureLocalTarget(pageMap.seedUrl);
-  let playwrightPassed = false;
-  try {
-    logStep('Executing generated UI checks');
-    playwrightPassed = await runPlaywright(config, { suiteName: 'generated-check', grep: '@generated' });
-  } finally {
-    if (server) await server.close();
-  }
+  await ensureLoopbackFixtureForUrl(pageMap.seedUrl, { persist: true });
+  logStep('Executing generated UI checks');
+  const playwrightPassed = await runPlaywright(config, { suiteName: 'generated-check', grep: '@generated' });
 
   if (playwrightPassed) logSuccess('Generated UI checks passed');
   else logError('Generated UI checks reported failures — see Playwright results (not hidden)');

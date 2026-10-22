@@ -7,13 +7,17 @@ import { runFullDiscovery } from './discovery/run-discover';
 import { mergeCategoryStatus } from './discovery/categories';
 import { resolveSafetyConfig } from './core/safety-policy';
 import { writePlannedUiChecks } from './planning/write-planned-checks';
+import { ensureLoopbackFixtureForUrl } from './lib/ensure-loopback-fixture';
+import { websiteTargetEnv } from './lib/last-target';
 
 async function main(): Promise<void> {
   loadRuntimeEnv();
   const { url, maxPages } = resolveAndPersistDiscoverUrl();
-  logStep(`Application discovery — ${url}`);
+  const fixture = await ensureLoopbackFixtureForUrl(url, { persist: true });
+  Object.assign(process.env, websiteTargetEnv(fixture.effectiveUrl));
+  logStep(`Application discovery — ${fixture.effectiveUrl}`);
 
-  const result = await runFullDiscovery(url, maxPages);
+  const result = await runFullDiscovery(fixture.effectiveUrl, maxPages);
 
   logStep('Discovery summary');
   const allStatus = mergeCategoryStatus([

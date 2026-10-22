@@ -29,9 +29,10 @@ test('sitemapUrlsFromRobots() reads Sitemap lines', () => {
   );
 });
 
-test('classifyRobotsTxt() FAILs a 404 and an HTML body', () => {
+test('classifyRobotsTxt() does not fail a 404 and FAILs an HTML body', () => {
   const missing = classifyRobotsTxt({ origin: 'https://www.saucedemo.com', probe: probe({ status: 404, ok: false, body: '' }), nextId });
-  assert.equal(missing.status, 'FAIL');
+  assert.equal(missing.status, 'NOT_APPLICABLE');
+  assert.notEqual(missing.status, 'FAIL');
 
   const html = classifyRobotsTxt({
     origin: 'https://www.saucedemo.com',

@@ -202,13 +202,32 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
     }
     case 'seo': {
       const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.seo, 'summary.json'));
-      const executedCount = numberCount(raw?.pagesAnalyzed);
-      return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
+      if (!raw) return null;
+      const failedCount = numberCount(raw.failCount) ?? 0;
+      const passedCount = numberCount(raw.passCount) ?? 0;
+      if (passedCount + failedCount > 0) {
+        return { executedCount: passedCount + failedCount, failedCount, passedCount };
+      }
+      const pages = numberCount(raw.pagesAnalyzed) ?? 0;
+      return {
+        executedCount: 0,
+        failedCount: 0,
+        passedCount: 0,
+        recorded: pages > 0,
+        selectedCount: pages,
+      };
     }
     case 'content': {
       const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.content, 'summary.json'));
       const executedCount = numberCount(raw?.pagesAnalyzed);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
+    }
+    case 'console-network': {
+      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.consoleNetwork, 'summary.json'));
+      if (!raw) return null;
+      const failedCount = numberCount(raw.failCount) ?? 0;
+      const passedCount = numberCount(raw.passCount) ?? 0;
+      return { executedCount: passedCount + failedCount, failedCount, passedCount };
     }
     case 'workflows': {
       const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.workflows, 'summary.json'));

@@ -9,6 +9,7 @@ import type { UiInventory } from '../discovery/ui-scan';
 import { loadConfig } from '../lib/load-config';
 import { PATHS } from '../lib/paths';
 import { logError, logStep, logSuccess } from '../lib/logger';
+import { writeExplorationFromDisk } from '../exploration/write-scenarios';
 import { generateFromInventory, generateUiChecks } from './generate-ui-checks';
 import type { PlannedCheck } from './types';
 
@@ -56,6 +57,7 @@ function main(): void {
     logSuccess(
       `Wrote ${PATHS.plannedChecksFile} from generation-inventory.json — ${checks.length} total (${planned} runnable, ${blocked} blocked, ${checks.length - planned - blocked} not-tested/requires-configuration)`
     );
+    writeExplorationFromDisk();
     return;
   }
 
@@ -72,6 +74,7 @@ function main(): void {
   logSuccess(
     `Wrote ${PATHS.plannedChecksFile} — ${checks.length} total (${planned} runnable, ${blocked} blocked, ${checks.length - planned - blocked} not-tested/requires-configuration)`
   );
+  writeExplorationFromDisk();
 }
 
 if (require.main === module) {

@@ -41,7 +41,7 @@ When the user says **"Perform complete QA automation for this application"** (or
 
 **DISCOVER → INVENTORY → CLASSIFY → PLAN → GENERATE → EXECUTE → ANALYZE → RETEST → MEASURE → REPORT**
 
-Implementation: **`npm run qa:all`** (or `npm run qa:all -- --url=<url>`). This runs 23 child-process stages (20 named contract steps plus dependencies, content, workflows, and collect), records every exit code, and produces coverage + final verdict. Never claim complete testing because generated tests passed — see `exhaustive-testing.mdc` and coverage artifacts.
+Implementation: **`npm run qa:all`** (or `npm run qa:all -- --url=<url>`). This runs 24 child-process stages (20 named contract steps plus dependencies, intelligence, content, workflows, and collect), records every exit code, and produces coverage + final verdict. Never claim complete testing because generated tests passed — see `exhaustive-testing.mdc` and coverage artifacts.
 
 ## Before you change code
 
@@ -63,6 +63,8 @@ Implementation: **`npm run qa:all`** (or `npm run qa:all -- --url=<url>`). This 
 | `security.mdc` | QA-level security (not a pentest) |
 | `seo-content-testing.mdc` | Technical SEO and structural content QA |
 | `reporting.mdc` | Evidence, verdict, never fake results or coverage |
+| website-intelligence.mdc | Type → relevant; capabilities → applicable; prerequisites → runnable; safety → permitted; evidence → result |
+| exploration.mdc | Bounded exploratory scenarios; not trusted regression; generated is not coverage |
 | `coding-standards.mdc` | Portable paths, secrets, TypeScript quality |
 
 ## Single instruction trigger
@@ -92,8 +94,9 @@ When the user says **"Perform complete QA automation for this application"** (or
 | Area | Command | Location |
 | --- | --- | --- |
 | Clean prior run | `npm run qa:clean` | `scripts/clean-test-data.ts` (also first step of `qa:all` / `test:all` / `qa:test`). Deletes allowlisted current-run artifacts only — never the entire `reports/` tree, never `reports/history`, `reports/allure/history`, or historical `docs/input|output/qa-test-results/<timestamp>/` packs. |
-| Full pipeline | `npm run qa:all` | `scripts/run-all.ts` (23 stages; cleans artifacts first) |
+| Full pipeline | `npm run qa:all` | `scripts/run-all.ts` (24 stages; cleans artifacts first) |
 | Discovery | `npm run discover -- <url>` | `scripts/discovery/` |
+| Website intelligence | `npm run intelligence` | `scripts/intelligence/` — audit → classify → strategy from discovery artifacts (does not crawl or execute suites) |
 | Inventory / coverage | `npm run coverage` | `scripts/inventory/`, `reports/coverage/` |
 | UI E2E | `npm run test:e2e`, `npm run test:ui` | `tests/e2e/` |
 | Visual | `npm run test:visual` | `tests/e2e/visual/` |
@@ -130,6 +133,7 @@ npm run qa:clean
 npm run typecheck && npm run qa:all
 npm run qa:test -- <url>
 npm run discover -- <url>
+npm run intelligence
 npm run coverage
 npm run test:ui
 npm run test:visual

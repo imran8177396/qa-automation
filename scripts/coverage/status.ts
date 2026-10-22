@@ -40,7 +40,7 @@ const RECOMMENDED: Record<ScenarioId, string> = {
   'accessibility-scan': 'Run npm run test:accessibility (automated only — not a complete WCAG audit).',
   'visual-regression': 'Run npm run test:visual. Do not auto-update baselines.',
   'ui-api-correlation':
-    'Run the documented UI+API pair only (npm run test:workflows). Do not invent Sauce Demo REST or force JSONPlaceholder into UI tests.',
+    'Run the documented UI+API pair only (npm run test:workflows). Do not invent website REST or force a documented API into UI tests.',
   'performance-profile': 'Run the authorized JMeter profile. Do not invent thresholds.',
   'security-baseline': 'Run npm run test:security (QA-level only — not a pentest).',
   'seo-baseline': 'Run npm run test:seo (technical only — not a ranking audit).',

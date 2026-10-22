@@ -119,20 +119,64 @@ function sources(partial: Partial<MasterSummarySources> = {}): MasterSummarySour
 }
 
 describe('master report normalized summary', () => {
-  it('maps official coverage totals without recalculating a four-way identity', () => {
+  it('maps official coverage totals without using inventory counts as Passed or Pass Rate', () => {
     const kpis = buildKpiSnapshot(coverage());
     assert.equal(kpis.totalTests, 22);
-    assert.equal(kpis.executed, 19);
-    assert.equal(kpis.passed, 14);
-    assert.equal(kpis.failed, 5);
-    assert.equal(kpis.blocked, 5);
-    assert.equal(kpis.notTested, 3);
     assert.equal(kpis.coveragePercent, 86.4);
-    assert.equal(kpis.passRatePercent, 49.6);
+    assert.equal(kpis.passed, null);
+    assert.equal(kpis.failed, null);
+    assert.equal(kpis.executed, null);
+    assert.equal(kpis.passRatePercent, null);
+    assert.equal(kpis.canonicalAvailable, false);
     assert.equal(kpis.identity.officialTestableHolds, true);
     assert.equal(kpis.identity.officialTestableRight, 22);
     assert.equal(kpis.identity.fourWaySum, 27);
     assert.equal(kpis.identity.fourWayEqualsTotalTests, false);
+  });
+
+  it('takes Passed / Failed / Pass Rate from the canonical result summary only', () => {
+    const kpis = buildKpiSnapshot(coverage(), {
+      schema: 'canonical-results/v1',
+      generatedAt: '2026-10-17T00:00:00.000Z',
+      projectId: 'default',
+      environmentId: 'development',
+      runId: 'run-1',
+      targetUrl: 'https://example.test/',
+      attemptCount: 10,
+      testCaseCount: 8,
+      byStatus: {
+        PASSED: 5,
+        FAILED_PRODUCT: 2,
+        ERROR_AUTOMATION: 1,
+        ERROR_ENVIRONMENT: 0,
+        BLOCKED: 0,
+        SKIPPED: 0,
+        NOT_APPLICABLE: 0,
+        NOT_EXECUTED: 0,
+        NEEDS_REVIEW: 0,
+      },
+      executedCount: 8,
+      passedCount: 5,
+      failedProductCount: 2,
+      errorAutomationCount: 1,
+      errorEnvironmentCount: 0,
+      blockedCount: 0,
+      skippedCount: 0,
+      notApplicableCount: 0,
+      notExecutedCount: 0,
+      needsReviewCount: 0,
+      productPassRatePercent: 71.4,
+      productPassRateNumerator: 5,
+      productPassRateDenominator: 7,
+      notes: [],
+    });
+    assert.equal(kpis.passed, 5);
+    assert.equal(kpis.failed, 2);
+    assert.equal(kpis.executed, 8);
+    assert.equal(kpis.passRatePercent, 71.4);
+    assert.equal(kpis.errorAutomation, 1);
+    assert.notEqual(kpis.passed, 14);
+    assert.notEqual(kpis.passRatePercent, 49.6);
   });
 
   it('does not invent findings, severity, or generic recommendations', () => {
@@ -146,9 +190,14 @@ describe('master report normalized summary', () => {
     assert.ok(summary.defects.every((row) => row.severity !== 'Critical' || row.group === 'Critical / Release Blocking'));
     const unclassifiedFailure = summary.defects.find((row) => row.id === 'E2E-0001');
     assert.equal(unclassifiedFailure?.severity, UNCLASSIFIED_SEVERITY);
-    assert.ok(summary.recommendedActions.every((row) => row.defectOrTestId && row.problem));
-    assert.ok(summary.recommendedActions.some((row) => row.defectOrTestId === 'required-product-fail'));
-    assert.equal(summary.recommendedActions.some((row) => /improve overall quality/i.test(row.suggestedAction)), false);
+    assert.ok(summary.recommendedActions.every((row) => row.defectOrTestId && row.whatFailed && row.fix));
+    assert.equal(
+      summary.recommendedActions.some((row) => row.defectOrTestId === 'required-product-fail'),
+      false,
+      'a quality-gate row only restates "X is FAIL" — it is not a recommendation'
+    );
+    assert.ok(summary.unremediatedDefectIds.includes('E2E-0001'), 'unmapped defects are listed, not given an invented fix');
+    assert.equal(summary.recommendedActions.some((row) => /improve overall quality/i.test(row.fix)), false);
     assert.deepEqual(
       summary.failureDistribution.map((row) => row.category),
       ['NAVIGATION_TIMEOUT', 'ASSERTION_FAILURE']
@@ -156,6 +205,36 @@ describe('master report normalized summary', () => {
     assert.ok(summary.scope.included.some((row) => row.includes('Playwright UI/E2E')));
     assert.ok(summary.scope.notExecuted.some((row) => row.includes('Content QA')));
     assert.ok(summary.scope.blocked.some((row) => row.includes('Inventory generation')));
+  });
+
+  it('turns a mapped rule into an action with affected URLs and a concrete fix', () => {
+    const summary = buildMasterNormalizedSummary(
+      sources({
+        moduleFindings: [
+          {
+            area: 'Security',
+            findings: [
+              { rule: 'content-security-policy', status: 'FAIL', page: '/', actual: 'absent' },
+              { rule: 'content-security-policy', status: 'FAIL', page: '/About/', actual: 'absent' },
+            ],
+          },
+          {
+            area: 'Accessibility',
+            findings: [{ rule: 'axe:link-name', selector: '.fixed', status: 'FAIL', pagePath: '/', impact: 'serious' }],
+          },
+        ],
+      })
+    );
+    const csp = summary.recommendedActions.find((row) => row.whatFailed.startsWith('content-security-policy'));
+    assert.ok(csp);
+    assert.equal(csp.severity, 'High');
+    assert.match(csp.fix, /Content-Security-Policy response header/);
+    assert.deepEqual(csp.affectedUrls, ['https://example.test/', 'https://example.test/About/']);
+    const linkName = summary.recommendedActions.find((row) => row.whatFailed.startsWith('axe:link-name'));
+    assert.ok(linkName);
+    assert.match(linkName.whatFailed, /selector \.fixed/);
+    assert.match(linkName.fix, /aria-label/);
+    assert.ok(summary.recommendedActions.every((row) => ['High', 'Medium', 'Low'].includes(row.severity)));
   });
 
   it('never marks a test Fixed unless retest status is PASS', () => {

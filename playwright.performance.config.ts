@@ -11,6 +11,7 @@ import {
 } from './scripts/lib/suite-origin';
 import { engineProjects } from './scripts/cross-browser/projects';
 import { PLAYWRIGHT_FAILURE_ARTIFACTS, playwrightAllureReporterConfig } from './scripts/lib/playwright-suites';
+import { playwrightSessionUseOptions } from './scripts/lib/playwright-session-use';
 
 const rootDir = __dirname;
 const generatedEnvPath = path.join(rootDir, 'config', 'generated.env');
@@ -18,6 +19,11 @@ const capturedUrls = captureShellPlaywrightUrls();
 if (fs.existsSync(generatedEnvPath)) dotenv.config({ path: generatedEnvPath });
 
 const config = loadConfig();
+const resolvedBaseUrl = resolveConfiguredPlaywrightBaseUrl({
+  capturedEnvUrl: capturedUrls.capturedEnvUrl,
+  capturedWebsiteUrl: capturedUrls.capturedWebsiteUrl,
+  configBaseUrl: configFallbackPlaywrightBaseUrl(config),
+});
 
 /**
  * Isolated from functional e2e and from named Playwright suites.
@@ -39,11 +45,8 @@ export default defineConfig({
     ['allure-playwright', playwrightAllureReporterConfig()],
   ],
   use: {
-    baseURL: resolveConfiguredPlaywrightBaseUrl({
-      capturedEnvUrl: capturedUrls.capturedEnvUrl,
-      capturedWebsiteUrl: capturedUrls.capturedWebsiteUrl,
-      configBaseUrl: configFallbackPlaywrightBaseUrl(config),
-    }),
+    baseURL: resolvedBaseUrl,
+    ...playwrightSessionUseOptions(resolvedBaseUrl),
     headless: getEnv('QA_PLAYWRIGHT_HEADLESS', 'true') === 'true',
     testIdAttribute: config.playwright.testIdAttribute ?? 'data-testid',
     ...PLAYWRIGHT_FAILURE_ARTIFACTS,

@@ -63,7 +63,7 @@ export function renderJmeterPlan(input: JmeterPlanRenderInput): string {
     websiteKind
       ? `Website liveness (no documented API URL configured): GET ${input.apiUrl}${target.path}.`
       : `Documented API only: ${input.apiUrl}${target.path}.`,
-    'Not a Sauce Demo REST plan — discovery found 0 XHR on the login page; do not invent that API.',
+    'Not a product REST plan — when discovery records 0 XHR, no website API is invented.',
     `Profile: ${input.profile}. ${heavyNote}`,
   ].join(' ');
 

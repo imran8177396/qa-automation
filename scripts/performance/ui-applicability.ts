@@ -43,20 +43,20 @@ export function planUiPerformanceChecks(): UiPerformanceCheckPlan[] {
     },
     {
       id: 'PERF-UI-resource',
-      name: 'Resource / network timing for the login document',
+      name: 'Resource / network timing for the discovered document',
       status: pageReady ? 'APPLICABLE' : 'NOT_APPLICABLE',
       reason: pageReady
-        ? 'Resource Timing and Playwright request/response events for the login page. Static assets are recorded; backend APIs are not invented.'
+        ? 'Resource Timing and Playwright request/response events for the discovered page. Static assets are recorded; backend APIs are not invented.'
         : 'No page is available to record resources from.',
     },
     {
       id: 'PERF-UI-xhr',
-      name: 'XHR / fetch backend timing on the login page',
+      name: 'XHR / fetch backend timing on the discovered page',
       status: xhrCount > 0 ? 'APPLICABLE' : 'NOT_APPLICABLE',
       reason:
         xhrCount > 0
           ? `Discovery observed ${xhrCount} xhr/fetch call(s).`
-          : 'Discovery found 0 XHR/fetch on the login page. Undocumented product REST is not invented for JMeter or Playwright. Documented API load uses qa.config.json urls.api (and jmeter.path) only.',
+          : 'Discovery found 0 XHR/fetch on the discovered page. Undocumented product REST is not invented for JMeter or Playwright. Documented API load uses qa.config.json urls.api (and jmeter.path) only.',
     },
     {
       id: 'PERF-UI-web-vitals',

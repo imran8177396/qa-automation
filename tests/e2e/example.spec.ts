@@ -5,9 +5,10 @@ import { startFixtureServer, type FixtureServer } from '../../scripts/testing/se
  * Framework self-verification — NOT product coverage.
  *
  * These tests run against the local loopback fixture in `fixtures/site/`, not
- * against the configured Sauce Demo origin. Product coverage lives in home.spec
- * and static-pages.spec. Every test title says so, so the suite report cannot
- * be read as evidence about the example application.
+ * against the configured product origin. Product coverage lives in discovery-driven
+ * specs and, when that origin is the target, the example-origin POM specs.
+ * Every test title says so, so the suite report cannot be read as evidence
+ * about a different website.
  *
  * Non-destructive by construction: only GET navigations and field fills. The
  * contact form is filled and inspected but never submitted, which the last test

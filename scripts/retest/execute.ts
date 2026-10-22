@@ -132,6 +132,22 @@ export function createPlaywrightRetestRunner(): RetestRunner {
         };
       }
 
+      // Resume interrupted retest: reuse a completed runs/<id>.json instead of re-executing.
+      if (fs.existsSync(input.resultsPath)) {
+        const prior = lastStatusForTitle(input.resultsPath, input.title, input.projectName);
+        if (prior) {
+          const resultsPath = toPosixRelative(input.resultsPath);
+          return {
+            status: prior,
+            reason:
+              prior === 'PASS'
+                ? 'Retest resumed from existing run JSON (PASS). Original FAIL is preserved as FAIL → PASS (unstable).'
+                : 'Retest resumed from existing run JSON (FAIL). Original FAIL is preserved.',
+            resultsPath,
+          };
+        }
+      }
+
       // Playwright treats backslash Windows paths as file-filter regexes ("No tests found").
       const specArg = toPosixRelative(resolved);
 

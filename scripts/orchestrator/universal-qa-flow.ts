@@ -93,7 +93,8 @@ export const UNIVERSAL_QA_STEPS: readonly UniversalQaStep[] = [
     stageKeys: ['discovery'],
     scripts: ['scripts/discover.ts'],
     artifacts: ['reports/discovery/discovery.json'],
-    notes: 'Sauce Demo discovery is login-only.',
+    notes:
+      'Phased discovery with authentication orchestration (public + authenticated merge). Protected areas BLOCKED when credentials/login/MFA/CAPTCHA block session.',
   },
   {
     n: 4,
@@ -129,16 +130,22 @@ export const UNIVERSAL_QA_STEPS: readonly UniversalQaStep[] = [
     stageKeys: ['discovery'],
     scripts: ['scripts/discover.ts'],
     artifacts: ['discovery/api-inventory.json'],
-    notes: 'Sauce Demo: 0 product XHR. JSONPlaceholder is documented API only.',
+    notes: 'Only observed product XHR counts. Configured Postman requests are documented API only.',
   },
   {
     n: 8,
     title: 'Determine applicable tests',
     realization: 'child-stage',
-    stageKeys: ['coverage-planning', 'inventory'],
-    scripts: ['scripts/planning/write-planned-checks.ts'],
-    artifacts: ['reports/discovery/planned-checks.json'],
-    notes: 'Safety-blocked items stay BLOCKED / NOT_TESTED with a reason.',
+    stageKeys: ['intelligence', 'coverage-planning', 'inventory'],
+    scripts: ['scripts/run-intelligence.ts', 'scripts/planning/write-planned-checks.ts'],
+    artifacts: [
+      'reports/intelligence/strategy.json',
+      'reports/intelligence/execution-plan.json',
+      'reports/intelligence/plan-validation.json',
+      'reports/discovery/planned-checks.json',
+    ],
+    notes:
+      'Website Intelligence classifies the merged inventory, refreshes the plan if auth added OBSERVED capabilities, and writes execution-plan.json. Execute stages consult that plan. Safety-blocked items stay BLOCKED / NOT_TESTED with a reason.',
   },
   {
     n: 9,
@@ -235,7 +242,7 @@ export const UNIVERSAL_QA_STEPS: readonly UniversalQaStep[] = [
     stageKeys: ['api'],
     scripts: ['scripts/run-api.ts'],
     artifacts: ['reports/postman/'],
-    notes: 'Documented qa.config.json postman.requests (JSONPlaceholder).',
+    notes: 'Documented qa.config.json postman.requests.',
   },
   {
     n: 19,

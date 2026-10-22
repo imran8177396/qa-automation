@@ -1,6 +1,14 @@
 import type { CoverageReport, CoverageSummary, CoverageTotals, DimensionCoverage, RiskArea } from '../../coverage/types';
 import type { QualityGateResult } from '../../orchestrator/quality-gate';
+import type { CanonicalRunSummary } from '../../core/results/types';
 import { NOT_AVAILABLE } from '../suite-origin';
+import {
+  groupByRootCause,
+  memberFromFinding,
+  membersFromFailure,
+  type RootCauseMember,
+} from '../../failures/root-cause';
+import { loadRemediationConfig, remediationFor, type RemediationConfig, type RemediationSeverity } from './remediation';
 import { formatDurationBetween, formatPktLongDate, PKT_OFFSET, PKT_TIMEZONE } from './timestamps';
 
 export const UNCLASSIFIED_SEVERITY = 'Unclassified';
@@ -8,8 +16,6 @@ export const UNCLASSIFIED_SEVERITY = 'Unclassified';
 export type MasterDisplayStatus = 'PASS' | 'FAIL' | 'BLOCKED' | 'NOT TESTED' | 'N/A' | string;
 
 export type MasterSectionKind = 'executive' | 'standard' | 'domain' | 'analysis' | 'appendix';
-
-export type RecommendationPriority = 'RELEASE BLOCKING' | 'HIGH PRIORITY' | 'FOLLOW-UP';
 
 export interface MasterKpiSnapshot {
   totalTests: number | null;
@@ -26,8 +32,14 @@ export interface MasterKpiSnapshot {
   passedExecutions: number | null;
   failedExecutions: number | null;
   skippedExecutions: number | null;
+  errorAutomation: number | null;
+  errorEnvironment: number | null;
+  needsReview: number | null;
   scopeItems: number | null;
   scopeCoveragePercent: number | null;
+  canonicalAvailable: boolean;
+  passRateLabel: string | null;
+  productExecutionCoverageLabel: string | null;
   definitions: {
     totalTests: string;
     executed: string;
@@ -88,15 +100,26 @@ export interface MasterDefect {
   evidence: string;
   group: 'Critical / Release Blocking' | 'High' | 'Medium' | 'Low' | 'Unclassified';
   fromFailures: boolean;
+  /** Distinct pages this root cause was observed on. */
+  pages: string[];
+  browsers: string[];
+  /** Raw failure / finding row IDs grouped into this defect. The raw rows stay in the JSON artifacts. */
+  rawIds: string[];
+  rule: string | null;
+  selector: string | null;
 }
 
 export interface MasterRecommendedAction {
-  priority: RecommendationPriority;
+  severity: RemediationSeverity;
   index: number;
   defectOrTestId: string;
   area: string;
-  problem: string;
-  suggestedAction: string;
+  /** Rule plus selector, or the failing message. */
+  whatFailed: string;
+  affectedUrls: string[];
+  affectedPageCount: number;
+  /** One concrete fix line from config/remediation.json. */
+  fix: string;
 }
 
 export interface MasterDomainMatrixRow {
@@ -113,7 +136,10 @@ export interface MasterDomainMatrixRow {
 
 export interface MasterFailureDistributionRow {
   category: string;
+  /** Defects (root causes) in this category. */
   count: number;
+  /** Raw failure rows in this category. */
+  rawCount: number;
 }
 
 export interface MasterScopeBreakdown {
@@ -138,6 +164,7 @@ export interface ArtifactFinding {
   impact?: string;
   page?: string;
   pagePath?: string;
+  selector?: string;
   expected?: string;
   actual?: string;
   detail?: string;
@@ -158,6 +185,7 @@ export interface FailureRecordLike {
   evidenceExcerpt?: string;
   evidence?: {
     specFile?: string;
+    projectName?: string;
     errorMessage?: string;
     screenshotPath?: string;
     videoPath?: string;
@@ -228,6 +256,9 @@ export interface MasterSummarySources {
   overallStatus: string;
   limitations: string[];
   coverageFormula: string;
+  canonical?: CanonicalRunSummary | null;
+  /** Defaults to config/remediation.json. */
+  remediation?: RemediationConfig;
 }
 
 export interface MasterNormalizedSummary {
@@ -238,6 +269,8 @@ export interface MasterNormalizedSummary {
   defects: MasterDefect[];
   defectsByGroup: Record<MasterDefect['group'], MasterDefect[]>;
   recommendedActions: MasterRecommendedAction[];
+  /** Root-cause defects with no rule-based fix in config/remediation.json. */
+  unremediatedDefectIds: string[];
   domainMatrix: MasterDomainMatrixRow[];
   scope: MasterScopeBreakdown;
   failureDistribution: MasterFailureDistributionRow[];
@@ -263,6 +296,7 @@ export const QA_DOMAIN_AREAS = [
   { area: 'Security', sectionId: 'security-qa', stageKeys: ['security'], dimensionIds: [] as string[] },
   { area: 'SEO', sectionId: 'seo-qa', stageKeys: ['seo'], dimensionIds: [] as string[] },
   { area: 'Content', sectionId: 'content-qa', stageKeys: ['content'], dimensionIds: [] as string[] },
+  { area: 'Console & Network', sectionId: 'console-network', stageKeys: ['console-network'], dimensionIds: [] as string[] },
   { area: 'Workflow', sectionId: 'workflow-testing', stageKeys: ['workflows'], dimensionIds: ['workflow'] },
 ] as const;
 
@@ -335,24 +369,42 @@ function coverageTotals(coverage: CoverageReport | CoverageSummary | null): {
   return { totals: null, summary: coverage as CoverageSummary };
 }
 
-export function buildKpiSnapshot(coverage: CoverageReport | CoverageSummary | null): MasterKpiSnapshot {
+export function buildKpiSnapshot(
+  coverage: CoverageReport | CoverageSummary | null,
+  canonical?: CanonicalRunSummary | null
+): MasterKpiSnapshot {
   const { totals, summary } = coverageTotals(coverage);
   const byStatus = totals?.byStatus;
   const totalTests = finiteNumber(totals?.testableItems ?? summary?.testableItems);
-  const passed = finiteNumber(totals?.testedCount ?? summary?.testedCount);
-  const failed = finiteNumber(totals?.failedCount ?? summary?.failedCount);
-  const blocked = finiteNumber(totals?.blockedCount ?? summary?.blockedCount);
-  const notTested = finiteNumber(totals?.uncoveredItems ?? summary?.uncoveredCount);
-  const executed = finiteNumber(totals?.testedItems ?? summary?.coveredItems);
-  const skipped = finiteNumber(byStatus?.SKIPPED ?? totals?.skippedExecutions);
-  const notApplicable = finiteNumber(byStatus?.['NOT APPLICABLE']);
+  const inventoryTested = finiteNumber(totals?.testedCount ?? summary?.testedCount);
+  const inventoryFailed = finiteNumber(totals?.failedCount ?? summary?.failedCount);
+  const inventoryBlocked = finiteNumber(totals?.blockedCount ?? summary?.blockedCount);
+  const inventoryUncovered = finiteNumber(totals?.uncoveredItems ?? summary?.uncoveredCount);
   const untestable = finiteNumber(byStatus?.UNTESTABLE);
   const officialRight =
-    passed != null && failed != null && notTested != null ? passed + failed + notTested : null;
-  const fourWaySum =
-    passed != null && failed != null && blocked != null && notTested != null
-      ? passed + failed + blocked + notTested
+    inventoryTested != null && inventoryFailed != null && inventoryUncovered != null
+      ? inventoryTested + inventoryFailed + inventoryUncovered
       : null;
+  const fourWaySum =
+    inventoryTested != null && inventoryFailed != null && inventoryBlocked != null && inventoryUncovered != null
+      ? inventoryTested + inventoryFailed + inventoryBlocked + inventoryUncovered
+      : null;
+
+  const canonicalAvailable = Boolean(canonical);
+  const passed = canonicalAvailable ? canonical?.passedCount ?? 0 : null;
+  const failed = canonicalAvailable ? canonical?.failedProductCount ?? 0 : null;
+  const executed = canonicalAvailable ? canonical?.executedCount ?? 0 : null;
+  const blocked = canonicalAvailable ? canonical?.blockedCount ?? 0 : inventoryBlocked;
+  const notTested = canonicalAvailable ? canonical?.notExecutedCount ?? 0 : inventoryUncovered;
+  const skipped = canonicalAvailable ? canonical?.skippedCount ?? 0 : finiteNumber(byStatus?.SKIPPED);
+  const notApplicable = canonicalAvailable
+    ? canonical?.notApplicableCount ?? 0
+    : finiteNumber(byStatus?.['NOT APPLICABLE']);
+  const passRatePercent = canonicalAvailable
+    ? finiteNumber(canonical?.metrics?.productPassRate.percent ?? canonical?.productPassRatePercent)
+    : null;
+  const passRateLabel = canonical?.metrics?.productPassRate.display ?? null;
+  const productExecutionCoverageLabel = canonical?.metrics?.productExecutionCoverage.display ?? null;
 
   return {
     totalTests,
@@ -362,28 +414,45 @@ export function buildKpiSnapshot(coverage: CoverageReport | CoverageSummary | nu
     blocked,
     notTested,
     coveragePercent: finiteNumber(totals?.itemCoveragePercent ?? summary?.itemCoveragePercent),
-    passRatePercent: finiteNumber(totals?.passRatePercent ?? summary?.passRatePercent),
+    passRatePercent,
     skipped,
     notApplicable,
     untestable,
-    passedExecutions: finiteNumber(totals?.passedExecutions),
-    failedExecutions: finiteNumber(totals?.failedExecutions),
-    skippedExecutions: finiteNumber(totals?.skippedExecutions),
+    passedExecutions: canonicalAvailable ? passed : finiteNumber(totals?.passedExecutions),
+    failedExecutions: canonicalAvailable ? failed : finiteNumber(totals?.failedExecutions),
+    skippedExecutions: canonicalAvailable ? skipped : finiteNumber(totals?.skippedExecutions),
+    errorAutomation: canonicalAvailable ? canonical?.errorAutomationCount ?? 0 : null,
+    errorEnvironment: canonicalAvailable ? canonical?.errorEnvironmentCount ?? 0 : null,
+    needsReview: canonicalAvailable ? canonical?.needsReviewCount ?? 0 : null,
     scopeItems: finiteNumber(totals?.scopeItems ?? summary?.scopeItems),
     scopeCoveragePercent: finiteNumber(totals?.scopeCoveragePercent ?? summary?.scopeCoveragePercent),
+    canonicalAvailable,
+    passRateLabel,
+    productExecutionCoverageLabel,
     definitions: {
       totalTests:
         'Official coverage testableItems — inventory items with at least one executable scenario. Not a pass count.',
-      executed:
-        'Official testedItems / coveredItems — items with status TESTED or FAILED. Covered is not pass rate.',
-      passed: 'Official testedCount — items with status TESTED only. NOT TESTED and BLOCKED are never counted here.',
-      failed: 'Official failedCount — items with status FAILED. FAILED remains covered and is never hidden.',
-      blocked: 'Official blockedCount — items with status BLOCKED. BLOCKED is never treated as TESTED or PASS.',
-      notTested: 'Official uncoveredItems — items with status UNCOVERED. NOT TESTED is never treated as PASS.',
+      executed: canonicalAvailable
+        ? 'Canonical executed outcomes — PASSED + FAILED_PRODUCT + ERROR_AUTOMATION + ERROR_ENVIRONMENT + NEEDS_REVIEW.'
+        : 'Result execution counts require the canonical result store. Inventory covered items are not used as Passed.',
+      passed: canonicalAvailable
+        ? 'Canonical PASSED test-case outcomes. Not inventory TESTED count.'
+        : 'Canonical result store was not present — Passed was not copied from inventory TESTED.',
+      failed: canonicalAvailable
+        ? 'Canonical FAILED_PRODUCT only. ERROR_AUTOMATION, ERROR_ENVIRONMENT, and NEEDS_REVIEW are excluded.'
+        : 'Canonical result store was not present — Failed was not copied from inventory FAILED.',
+      blocked: canonicalAvailable
+        ? 'Canonical BLOCKED test-case outcomes.'
+        : 'Official blockedCount — inventory items with status BLOCKED.',
+      notTested: canonicalAvailable
+        ? 'Canonical NOT_EXECUTED test-case outcomes.'
+        : 'Official uncoveredItems — inventory items with status UNCOVERED.',
       coveragePercent:
         'Official itemCoveragePercent — (TESTED + FAILED) ÷ testableItems. Coverage is not pass rate.',
-      passRatePercent:
-        'Official passRatePercent — passed executions ÷ executed executions (skipped excluded). Not coverage.',
+      passRatePercent: passRateLabel
+        ?? (canonicalAvailable
+          ? 'Canonical product pass rate — PASSED ÷ (PASSED + FAILED_PRODUCT). Infra errors and NEEDS_REVIEW are excluded.'
+          : 'Canonical product pass rate unavailable until canonical-summary.json is written.'),
     },
     identity: {
       officialTestableFormula: 'testableItems = TESTED + FAILED + UNCOVERED',
@@ -509,6 +578,49 @@ function defectGroup(severity: string, releaseBlocking: boolean): MasterDefect['
   return 'Unclassified';
 }
 
+type DefectMember = RootCauseMember & { status: string; fromFailures: boolean; evidence: string };
+
+const SEVERITY_ORDER = ['Critical', 'High', 'Medium', 'Low', 'Informational'];
+
+function highestSeverity(labels: string[]): string {
+  for (const level of SEVERITY_ORDER) {
+    if (labels.includes(level)) return level;
+  }
+  return labels.find((label) => label !== UNCLASSIFIED_SEVERITY) ?? UNCLASSIFIED_SEVERITY;
+}
+
+/** FAIL and BLOCKED never share a root cause, so status is part of the signature. */
+function rootCauseMembers(
+  failures: FailuresSummaryLike | null,
+  moduleFindings: Array<{ area: string; findings: ArtifactFinding[] }>
+): DefectMember[] {
+  const members: DefectMember[] = [];
+  for (const failure of failures?.failures ?? []) {
+    const area = areaFromText(asDisplay(failure.source ?? failure.evidence?.specFile));
+    const evidence = asDisplay(
+      failure.evidence?.screenshotPath ?? failure.evidence?.tracePath ?? failure.evidence?.logPath ?? failure.evidence?.specFile
+    );
+    for (const member of membersFromFailure(failure, area)) {
+      members.push({ ...member, signature: `FAIL|${member.signature}`, status: 'FAIL', fromFailures: true, evidence });
+    }
+  }
+  for (const group of moduleFindings) {
+    for (const finding of group.findings) {
+      const status = displaySectionStatus(finding.status);
+      if (status !== 'FAIL' && status !== 'BLOCKED') continue;
+      const member = memberFromFinding(finding, group.area);
+      members.push({
+        ...member,
+        signature: `${status}|${member.signature}`,
+        status,
+        fromFailures: false,
+        evidence: asDisplay(finding.page ?? finding.pagePath),
+      });
+    }
+  }
+  return members;
+}
+
 function buildDefects(input: {
   release: MasterReleaseStatus;
   failures: FailuresSummaryLike | null;
@@ -518,8 +630,14 @@ function buildDefects(input: {
   const defects: MasterDefect[] = [];
   const seen = new Set<string>();
 
-  const push = (row: Omit<MasterDefect, 'group'> & { releaseBlocking?: boolean }) => {
-    const key = `${row.id}|${row.area}|${row.description}`;
+  const push = (
+    row: Omit<MasterDefect, 'group' | 'pages' | 'browsers' | 'rawIds' | 'rule' | 'selector'> &
+      Partial<Pick<MasterDefect, 'pages' | 'browsers' | 'rawIds' | 'rule' | 'selector'>> & {
+        releaseBlocking?: boolean;
+        dedupeKey?: string;
+      }
+  ) => {
+    const key = row.dedupeKey ?? `${row.id}|${row.area}|${row.description}`;
     if (seen.has(key)) return;
     seen.add(key);
     defects.push({
@@ -530,6 +648,11 @@ function buildDefects(input: {
       status: row.status,
       evidence: row.evidence,
       fromFailures: row.fromFailures,
+      pages: row.pages ?? [],
+      browsers: row.browsers ?? [],
+      rawIds: row.rawIds ?? [],
+      rule: row.rule ?? null,
+      selector: row.selector ?? null,
       group: defectGroup(row.severity, row.releaseBlocking === true),
     });
   };
@@ -547,36 +670,23 @@ function buildDefects(input: {
     });
   }
 
-  for (const failure of input.failures?.failures ?? []) {
-    const id = asDisplay(failure.id ?? failure.testId);
+  for (const group of groupByRootCause(rootCauseMembers(input.failures, input.moduleFindings))) {
+    const first = group.members[0]!;
     push({
-      id,
-      area: areaFromText(asDisplay(failure.source ?? failure.evidence?.specFile)),
-      description: present(failure.title ?? failure.evidenceExcerpt ?? failure.evidence?.errorMessage) ?? 'Recorded failure',
-      severity: UNCLASSIFIED_SEVERITY,
-      status: 'FAIL',
-      evidence: asDisplay(
-        failure.evidence?.screenshotPath ?? failure.evidence?.tracePath ?? failure.evidence?.logPath ?? failure.evidence?.specFile
-      ),
-      fromFailures: true,
+      dedupeKey: `root-cause|${group.signature}`,
+      id: group.rawIds[0] ?? NOT_AVAILABLE,
+      area: group.areas.join(' / '),
+      description: present(group.label) ?? (first.fromFailures ? 'Recorded failure' : 'Recorded finding'),
+      severity: highestSeverity(group.members.map((row) => documentedSeverityLabel({ severity: row.severity ?? undefined, impact: row.impact ?? undefined }))),
+      status: first.status,
+      evidence: group.members.map((row) => row.evidence).find((value) => value !== NOT_AVAILABLE) ?? NOT_AVAILABLE,
+      fromFailures: group.members.some((row) => row.fromFailures),
+      pages: group.pages,
+      browsers: group.browsers,
+      rawIds: group.rawIds,
+      rule: first.rule,
+      selector: first.selector,
     });
-  }
-
-  for (const group of input.moduleFindings) {
-    for (const finding of group.findings) {
-      const status = displaySectionStatus(finding.status);
-      if (status !== 'FAIL' && status !== 'BLOCKED') continue;
-      push({
-        id: asDisplay(finding.id ?? finding.rule ?? finding.testId),
-        area: group.area,
-        description:
-          present(finding.actual ?? finding.detail ?? finding.title ?? finding.expected ?? finding.rule) ?? 'Recorded finding',
-        severity: documentedSeverityLabel(finding),
-        status,
-        evidence: asDisplay(finding.page ?? finding.pagePath),
-        fromFailures: false,
-      });
-    }
   }
 
   for (const risk of input.riskAreas) {
@@ -594,45 +704,53 @@ function buildDefects(input: {
   return defects;
 }
 
-function suggestedActionFor(defect: MasterDefect): string {
-  if (defect.group === 'Critical / Release Blocking') {
-    return `Resolve release-blocking ${defect.area} issue ${defect.id}: ${defect.description}`;
+function absoluteUrl(page: string, baseUrl: string): string {
+  try {
+    return new URL(page, baseUrl).href;
+  } catch {
+    return page;
   }
-  if (defect.status === 'BLOCKED') {
-    return `Unblock ${defect.area} item ${defect.id} so it can be executed. Recorded reason: ${defect.description}`;
-  }
-  if (defect.status === 'NOT TESTED') {
-    return `Cover ${defect.area} item ${defect.id}. It remains NOT TESTED: ${defect.description}`;
-  }
-  return `Investigate ${defect.area} defect ${defect.id}: ${defect.description}`;
 }
 
-function buildRecommendedActions(defects: MasterDefect[]): MasterRecommendedAction[] {
-  const actions: MasterRecommendedAction[] = [];
-  const seen = new Set<string>();
-  const order: RecommendationPriority[] = ['RELEASE BLOCKING', 'HIGH PRIORITY', 'FOLLOW-UP'];
-
-  const priorityFor = (defect: MasterDefect): RecommendationPriority => {
-    if (defect.group === 'Critical / Release Blocking') return 'RELEASE BLOCKING';
-    if (defect.group === 'High') return 'HIGH PRIORITY';
-    return 'FOLLOW-UP';
-  };
-
-  const ranked = [...defects].sort((a, b) => order.indexOf(priorityFor(a)) - order.indexOf(priorityFor(b)));
-  for (const defect of ranked) {
-    const key = `${defect.id}|${defect.area}|${defect.description}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    actions.push({
-      priority: priorityFor(defect),
-      index: actions.length + 1,
+/**
+ * Only root-cause defects (backed by raw rows) with a configured fix become actions.
+ * Quality-gate and coverage-risk rows only restate a status, so they stay in the defect list.
+ */
+function buildRecommendedActions(
+  defects: MasterDefect[],
+  baseUrl: string,
+  config: RemediationConfig
+): { actions: MasterRecommendedAction[]; unremediatedDefectIds: string[] } {
+  const severityOrder: RemediationSeverity[] = ['High', 'Medium', 'Low'];
+  const drafts: Array<Omit<MasterRecommendedAction, 'index'>> = [];
+  const unremediatedDefectIds: string[] = [];
+  for (const defect of defects) {
+    if (!defect.rawIds.length) continue;
+    const remediation = remediationFor(defect, config);
+    if (!remediation.fix) {
+      unremediatedDefectIds.push(defect.id);
+      continue;
+    }
+    drafts.push({
+      severity: remediation.severity,
       defectOrTestId: defect.id,
       area: defect.area,
-      problem: defect.description,
-      suggestedAction: suggestedActionFor(defect),
+      whatFailed: defect.selector ? `${defect.description} — selector ${defect.selector}` : defect.description,
+      affectedUrls: defect.pages.map((page) => absoluteUrl(page, baseUrl)),
+      affectedPageCount: defect.pages.length,
+      fix: remediation.fix,
     });
   }
-  return actions;
+  const actions = drafts
+    .map((row, order) => ({ row, order }))
+    .sort(
+      (a, b) =>
+        severityOrder.indexOf(a.row.severity) - severityOrder.indexOf(b.row.severity) ||
+        b.row.affectedPageCount - a.row.affectedPageCount ||
+        a.order - b.order
+    )
+    .map(({ row }, index) => ({ ...row, index: index + 1 }));
+  return { actions, unremediatedDefectIds };
 }
 
 export function retestCurrentStatus(original?: string, retest?: string, final?: string): string {
@@ -670,10 +788,20 @@ function buildScope(stages: StageLike[]): MasterScopeBreakdown {
 }
 
 function buildFailureDistribution(failures: FailuresSummaryLike | null): MasterFailureDistributionRow[] {
+  const classById = new Map((failures?.failures ?? []).map((row) => [asDisplay(row.id ?? row.testId), row.classification]));
+  const defectsByClass = new Map<string, number>();
+  for (const group of groupByRootCause(rootCauseMembers(failures, []))) {
+    const category = classById.get(group.rawIds[0] ?? '');
+    if (category) defectsByClass.set(category, (defectsByClass.get(category) ?? 0) + 1);
+  }
   return Object.entries(failures?.byClass ?? {})
-    .map(([category, count]) => ({ category, count: finiteNumber(count) ?? 0 }))
-    .filter((row) => row.count > 0)
-    .sort((a, b) => b.count - a.count);
+    .map(([category, raw]) => ({
+      category,
+      count: defectsByClass.get(category) ?? 0,
+      rawCount: finiteNumber(raw) ?? 0,
+    }))
+    .filter((row) => row.rawCount > 0)
+    .sort((a, b) => b.count - a.count || b.rawCount - a.rawCount);
 }
 
 function formatCount(value: number | undefined): string {
@@ -777,7 +905,7 @@ function buildMethodology(input: MasterSummarySources, kpis: MasterKpiSnapshot):
 }
 
 export function buildMasterNormalizedSummary(input: MasterSummarySources): MasterNormalizedSummary {
-  const kpis = buildKpiSnapshot(input.coverage);
+  const kpis = buildKpiSnapshot(input.coverage, input.canonical);
   const release = buildRelease(input.qualityGate, input.overallStatus);
   const riskAreas = input.coverage?.riskAreas ?? [];
   const keyFindings = buildKeyFindings({
@@ -799,7 +927,11 @@ export function buildMasterNormalizedSummary(input: MasterSummarySources): Maste
     Low: defects.filter((row) => row.group === 'Low'),
     Unclassified: defects.filter((row) => row.group === 'Unclassified'),
   };
-  const recommendedActions = buildRecommendedActions(defects);
+  const { actions: recommendedActions, unremediatedDefectIds } = buildRecommendedActions(
+    defects,
+    input.baseUrl,
+    input.remediation ?? loadRemediationConfig()
+  );
   return {
     kpis,
     cover: buildCover(input, release),
@@ -808,6 +940,7 @@ export function buildMasterNormalizedSummary(input: MasterSummarySources): Maste
     defects,
     defectsByGroup,
     recommendedActions,
+    unremediatedDefectIds,
     domainMatrix: [],
     scope: buildScope(input.stages),
     failureDistribution: buildFailureDistribution(input.failures),

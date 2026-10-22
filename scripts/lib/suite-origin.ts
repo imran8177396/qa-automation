@@ -1,4 +1,5 @@
 import { loadConfig } from './load-config';
+import { resolveProjectId } from '../core/platform/project';
 import { persistCliWebsiteUrl, readLastTargetUrl, websiteTargetEnv } from './last-target';
 import {
   isLoopbackUrl,
@@ -155,7 +156,9 @@ export function resolveConfiguredPlaywrightBaseUrl(options?: {
 export function applyCliWebsiteTarget(argv: string[] = process.argv.slice(2)): string {
   const { url: cliUrl } = parseOrchestratorCli(argv);
   if (cliUrl) {
-    const recorded = persistCliWebsiteUrl(cliUrl);
+    const recorded = persistCliWebsiteUrl(cliUrl, {
+      projectId: resolveProjectId({ env: process.env.QA_PROJECT, config: loadConfig().project }),
+    });
     if (!recorded) {
       throw new Error(
         `Invalid --url '${cliUrl}'. Expected an http(s) URL. REQUIRES_CONFIGURATION — refusing to test an unknown site.`

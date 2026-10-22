@@ -1,0 +1,11 @@
+---
+description: QA engine working agreement — scope, approval, honest results, verification
+alwaysApply: true
+---
+
+- Start every task in Plan mode (or Ask mode). Switch to Agent mode only after I approve the plan.
+- Only change what the current task asks. No refactors, renames, or "improvements" outside scope.
+- Before editing, list the files you plan to change and why. Wait for my approval.
+- If you find an issue outside the task, report it. Do not fix it.
+- Never fabricate results. A check that did not run is NOT_RUN, never PASS or FAIL.
+- After each change, tell me how to verify it.

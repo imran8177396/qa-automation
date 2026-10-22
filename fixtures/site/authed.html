@@ -25,5 +25,28 @@
     </ul>
     <button type="button">Add to cart</button>
   </main>
+  <script>
+    (function () {
+      function hasSession() {
+        return document.cookie.split(';').some(function (row) {
+          var part = row.trim();
+          if (part.indexOf('qa_fixture_session=') !== 0) return false;
+          return part.slice('qa_fixture_session='.length) === '1';
+        });
+      }
+      if (!hasSession() && !/login/i.test(window.location.pathname)) {
+        window.location.href = '/login.html';
+        return;
+      }
+      var logout = document.getElementById('logout');
+      if (logout) {
+        logout.addEventListener('click', function (event) {
+          event.preventDefault();
+          document.cookie = 'qa_fixture_session=; Max-Age=0; path=/';
+          window.location.href = '/login.html';
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

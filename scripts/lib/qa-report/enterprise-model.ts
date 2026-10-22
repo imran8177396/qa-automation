@@ -18,9 +18,11 @@ import type { UiInventory } from '../../discovery/ui-scan';
 import { resolveSuiteStatus, rollupStageGroups } from '../suite-status';
 import {
   assertionPassRate,
+  productPassRate,
   uiExecutionPassRate,
   type LabelledPassRate,
 } from '../pass-rate';
+import { readCanonicalSummary } from '../../core/results/persist';
 import { formatLabelledPassRate } from './format-pass-rate';
 import { collectRunProvenance, provenanceAsRows, type RunProvenance } from './provenance';
 import { formatIsoOffset, reportTimezoneLabel, toIsoOffset } from './timestamps';
@@ -182,6 +184,9 @@ export interface EnterpriseReportModel {
     assertion: LabelledPassRate;
     uiFormatted: string;
     assertionFormatted: string;
+    /** The only headline pass rate: canonical PASSED ÷ (PASSED + FAILED_PRODUCT). */
+    product: LabelledPassRate | null;
+    productFormatted: string;
   };
   qualityCheckRecords: QualityCheck[];
   originMismatches: Array<{ suite: string; origin: string; baseUrl: string; product: boolean }>;
@@ -1371,8 +1376,8 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
   ];
 
   const qaAnalysis = [
-    `UI evidence shows ${uniqueScenarios.length} unique test scenario(s) and ${executions.length} browser execution(s). Pass rate for UI executions is ${passRate(pwPassed, pwFailed, pwSkipped)}.`,
-    `Cross-browser evidence covers: ${executedBrowsers.join(', ') || NOT_AVAILABLE}. Browser-level pass rates: ${browserSummaries
+    `UI evidence shows ${uniqueScenarios.length} unique test scenario(s) and ${executions.length} browser execution(s). UI runs passed / run: ${passRate(pwPassed, pwFailed, pwSkipped)}.`,
+    `Cross-browser evidence covers: ${executedBrowsers.join(', ') || NOT_AVAILABLE}. UI runs passed / run per browser: ${browserSummaries
       .map((b) => `${b.browser} ${b.status} ${b.passRate}`)
       .join('; ') || NOT_AVAILABLE}.`,
     `API evidence is limited to smoke coverage (${apiRequests.length} request(s), ${pmSummary?.tests?.executed ?? 0} assertion(s)). This supports availability/smoke validation, not comprehensive API functional coverage.`,
@@ -1394,9 +1399,9 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       ? `Failure analysis classified ${failureModel.analyzed} failed execution(s). Classifications are evidence-based and are not defect tickets. Tests were not modified to force a pass.`
       : 'Failure analysis was not associated with this execution. Run npm run analyze:failures.',
     coverageRaw
-      ? `Coverage is ${coverageRaw.totals.testedItems}/${coverageRaw.totals.testableItems} discovered testable items (${coverageRaw.totals.itemCoveragePercent}%). Pass rate (${
+      ? `Coverage is ${coverageRaw.totals.testedItems}/${coverageRaw.totals.testableItems} discovered testable items (${coverageRaw.totals.itemCoveragePercent}%). Inventory executions passed / executed (${
           coverageRaw.totals.passRatePercent == null ? 'n/a' : `${coverageRaw.totals.passRatePercent}%`
-        }) is not coverage.`
+        }) is not coverage and is not the pass rate.`
       : 'Discovered-item coverage was not associated with this execution. Run npm run coverage.',
     retestModel.status !== 'NOT_EXECUTED'
       ? `Retest compared original FAIL vs retest status for ${retestModel.selected} selected execution(s). A retest pass renders FAIL → PASS (unstable) and never overwrites the original FAIL. Assertions were not weakened.`
@@ -1579,6 +1584,11 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
 
   const crossSuitePath = path.join(PATHS.reports.quality, 'cross-suite.json');
   const crossSuite = readJsonIfExists<CrossSuiteReport>(crossSuitePath);
+  const canonicalSummary = readCanonicalSummary();
+  const productRate = canonicalSummary
+    ? productPassRate({ passed: canonicalSummary.passedCount, failedProduct: canonicalSummary.failedProductCount })
+    : null;
+  const productPassFormatted = productRate ? formatLabelledPassRate(productRate) : NOT_AVAILABLE;
 
   const qualityCheckRecords = evaluateQualityChecks({
     seo: {
@@ -1589,7 +1599,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
     },
     plannedRefIds: plannedRefs,
     numberedSections: numbered,
-    passRates: [uiPass, assertionPass],
+    passRates: productRate ? [uiPass, assertionPass, productRate] : [uiPass, assertionPass],
     suites: suiteStatusRows,
     productOriginMismatches: originMismatches.filter((row) => row.product),
     stageTimeline: stageTimelineRows.length ? stageTimelineRows : null,
@@ -1725,6 +1735,8 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       assertion: assertionPass,
       uiFormatted: uiPassFormatted,
       assertionFormatted: assertionPassFormatted,
+      product: productRate,
+      productFormatted: productPassFormatted,
     },
     qualityCheckRecords: allQuality,
     originMismatches,
@@ -1950,7 +1962,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       coverageNote: coverageFormula
         ? `${coverageFormula.coverageDefinition} Pages raw ${coverageFormula.contributions.pages.discoveredRaw} / unique ${coverageFormula.contributions.pages.discoveredUnique}. Element coverage ${coverageFormula.figures.elementCoverage.covered}/${coverageFormula.figures.elementCoverage.testable}. Functional-area coverage ${coverageFormula.figures.functionalAreaCoverage.covered}/${coverageFormula.figures.functionalAreaCoverage.testable}. ${coverageFormula.warning}`
         : coverageRaw
-          ? `Item coverage is ${coverageRaw.totals.testedItems}/${coverageRaw.totals.testableItems} (${coverageRaw.totals.itemCoveragePercent}%) — covered discovered testable items, not pass rate (${
+          ? `Item coverage is ${coverageRaw.totals.testedItems}/${coverageRaw.totals.testableItems} (${coverageRaw.totals.itemCoveragePercent}%) — covered discovered testable items, not inventory executions passed / executed (${
               coverageRaw.totals.passRatePercent == null ? 'no executions' : `${coverageRaw.totals.passRatePercent}%`
             }). Coverage formula object was not present on reports/coverage/coverage.json.`
         : `${uniqueScenarios.length} unique UI scenario(s) × ${executedBrowsers.length || configuredBrowsers.length} browser(s) = ${executions.length} UI execution(s). Browser executions are not counted as unique test cases. Run npm run coverage for discovered-item coverage.`,
@@ -2222,7 +2234,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
         ? `Pipeline result: ${pipelineModel.overallStatus}. Passed stages: ${stageGroups.passed.join(', ') || 'none'}. Failed stages: ${stageGroups.failed.join(', ') || 'none'}. Not-executed stages: ${stageGroups.notExecuted.join(', ') || 'none'}.`
         : `Orchestrator stage summary was not found; tool-level artifacts were used.`,
       `Automated QA execution used Playwright (UI/E2E), Postman CLI (API automation), and JMeter (${perfSummary?.profile ?? 'smoke'} performance; threshold ${perfSummary?.thresholds.status ?? 'undefined'}).`,
-      `UI executions from ${playwrightSourceFile}: ${executions.length} total (${uniqueScenarios.length} unique scenarios across ${executedBrowsers.length} browser(s)). Result: ${pwPassed} passed, ${pwFailed} failed, ${pwSkipped} skipped. UI execution pass rate: ${uiPassFormatted}. Assertion pass rate: ${assertionPassFormatted}.`,
+      `UI executions from ${playwrightSourceFile}: ${executions.length} total (${uniqueScenarios.length} unique scenarios across ${executedBrowsers.length} browser(s)). Result: ${pwPassed} passed, ${pwFailed} failed, ${pwSkipped} skipped. UI runs passed / run: ${uiPassFormatted}. Assertions passed / executed: ${assertionPassFormatted}. Pass rate (canonical): ${productPassFormatted}.`,
       `API requests executed: ${apiRequests.length}. Performance samples collected: ${jmeter?.samples.length ?? 0}. Observed findings (not tickets): ${observedFindingCount}.`,
       pendingReview
         ? 'PENDING REVIEW — reviewer name is unset in qa.config.json report.signOff. This report is not approved.'

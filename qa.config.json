@@ -12,6 +12,34 @@
     "staging": { "websiteUrl": "", "apiUrl": "" },
     "production": { "websiteUrl": "", "apiUrl": "" }
   },
+  "targetPolicy": {
+    "profile": "product",
+    "allowedHosts": [],
+    "permittedProtocols": ["https", "http"],
+    "permittedTestCategories": [
+      "functional",
+      "ui",
+      "api",
+      "accessibility",
+      "seo",
+      "content",
+      "security",
+      "performance",
+      "visual",
+      "responsive"
+    ],
+    "externalDependencies": [],
+    "safety": {
+      "allowFormSubmit": false,
+      "allowDestructive": false,
+      "allowIntrusiveSecurity": false
+    },
+    "authentication": {
+      "required": false,
+      "usernameEnv": "QA_USERNAME",
+      "passwordEnv": "QA_PASSWORD"
+    }
+  },
   "execution": {
     "parallel": false,
     "maxExtraAttempts": 0,
@@ -23,6 +51,16 @@
   },
   "qualityGate": {
     "blockRelease": false
+  },
+  "flakyDetection": {
+    "windowSize": 5,
+    "minimumObservations": 3
+  },
+  "releasePolicy": {
+    "version": "release-policy/v1",
+    "requiredModules": [],
+    "prohibitedStates": [],
+    "requireEvidenceForProductOutcomes": true
   },
   "qualityGates": {
     "enabled": false
@@ -235,6 +273,9 @@
       }
     ]
   },
+  "visual": {
+    "requireMissingBaseline": false
+  },
   "playwright": {
     "enabled": true,
     "browsers": ["chromium", "firefox", "webkit"],
@@ -292,17 +333,56 @@
     "excludePatterns": []
   },
   "security": {
-    "enabled": true
+    "enabled": true,
+    "zap": {
+      "enabled": false,
+      "authorized": false,
+      "runtime": "executable",
+      "executable": "",
+      "dockerImage": "ghcr.io/zaproxy/zaproxy:stable",
+      "profile": "baseline",
+      "activeScan": false,
+      "allowActiveHosts": [],
+      "excludePaths": [],
+      "timeoutMs": 600000,
+      "maxDurationMinutes": 5,
+      "openApiFile": "",
+      "graphqlFile": "",
+      "graphqlEndpoint": "",
+      "authentication": {
+        "enabled": false,
+        "loginUrl": "",
+        "usernameEnv": "ZAP_USERNAME",
+        "passwordEnv": "ZAP_PASSWORD"
+      }
+    }
   },
   "dependencies": {
     "enabled": true,
     "failOnSeverity": "high"
   },
   "seo": {
-    "enabled": true
+    "enabled": true,
+    "maxPages": 20
   },
   "content": {
     "enabled": true
+  },
+  "consoleNetwork": {
+    "enabled": true
+  },
+  "intelligence": {
+    "enabled": true
+  },
+  "exploration": {
+    "enabled": true,
+    "seed": 1,
+    "maxScenarios": 25,
+    "maxDepth": 3,
+    "maxActions": 8,
+    "maxDurationMs": 180000,
+    "maxRepeatPerLocator": 1,
+    "allowAuthenticated": false
   },
   "failureAnalysis": {
     "enabled": true
@@ -371,7 +451,7 @@
     "localization": {
       "enabled": true,
       "locales": ["en-US", "en-GB", "ur-PK"],
-      "timezones": ["UTC", "Asia/Karachi", "America/Chicago"]
+      "timezones": ["UTC", "Asia/Karachi"]
     },
     "ai": {
       "enabled": false,
@@ -395,6 +475,7 @@
     "queue": { "enabled": false },
     "property": { "enabled": false },
     "mutation": { "enabled": false },
+    "effectiveness": { "enabled": false, "budget": "smoke" },
     "race": { "enabled": false },
     "backupRestore": { "enabled": false },
     "privacy": { "enabled": false }

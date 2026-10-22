@@ -17,19 +17,29 @@ test('analyzeSeo() raises no findings for a fully clean page', () => {
   assert.deepEqual(findings, []);
 });
 
-test('analyzeSeo() flags a missing title as high severity', () => {
+test('analyzeSeo() records a missing title as a best practice, not a ranking failure', () => {
   const findings = analyzeSeo(makeDiscovery([makePage({ title: '' })]));
   const finding = findings.find((f) => f.rule === 'missing-title');
   assert.ok(finding);
-  assert.equal(finding!.severity, 'high');
+  assert.equal(finding!.status, 'WARNING');
+  assert.equal(finding!.findingType, 'BEST PRACTICE');
+  assert.notEqual(finding!.status, 'FAIL');
+  assert.notEqual(finding!.severity, 'critical');
 });
 
-test('analyzeSeo() flags missing and multiple H1s', () => {
+test('analyzeSeo() observes missing and multiple H1s without requiring exactly one', () => {
   const missing = analyzeSeo(makeDiscovery([makePage({ h1s: [] })]));
-  assert.ok(missing.some((f) => f.rule === 'missing-h1' && f.severity === 'high'));
+  const missingH1 = missing.find((f) => f.rule === 'missing-h1');
+  assert.ok(missingH1);
+  assert.equal(missingH1!.status, 'WARNING');
+  assert.notEqual(missingH1!.status, 'FAIL');
 
   const multiple = analyzeSeo(makeDiscovery([makePage({ h1s: ['One', 'Two'] })]));
-  assert.ok(multiple.some((f) => f.rule === 'multiple-h1' && f.severity === 'low'));
+  const multipleH1 = multiple.find((f) => f.rule === 'multiple-h1');
+  assert.ok(multipleH1);
+  assert.equal(multipleH1!.status, 'NOTE');
+  assert.equal(multipleH1!.findingType, 'OBSERVATION');
+  assert.notEqual(multipleH1!.status, 'FAIL');
 });
 
 test('analyzeSeo() flags a missing meta description and missing canonical', () => {
@@ -38,10 +48,12 @@ test('analyzeSeo() flags a missing meta description and missing canonical', () =
   assert.ok(findings.some((f) => f.rule === 'missing-canonical'));
 });
 
-test('analyzeSeo() flags images missing alt text with the count in the detail', () => {
+test('analyzeSeo() does not fail images when alt emptiness is not known to be content', () => {
   const findings = analyzeSeo(makeDiscovery([makePage({ totalImages: 5, imagesWithoutAlt: 3 })]));
   const finding = findings.find((f) => f.rule === 'images-missing-alt');
   assert.ok(finding);
+  assert.equal(finding!.status, 'WARNING');
+  assert.notEqual(finding!.status, 'FAIL');
   assert.match(finding!.detail, /3 of 5/);
 });
 
@@ -50,9 +62,12 @@ test('analyzeSeo() flags a robots noindex tag', () => {
   assert.ok(findings.some((f) => f.rule === 'robots-noindex' && f.severity === 'medium'));
 });
 
-test('analyzeSeo() flags missing Open Graph tags only when both title and description are absent', () => {
+test('analyzeSeo() notes missing Open Graph tags only when both title and description are absent', () => {
   const missing = analyzeSeo(makeDiscovery([makePage({ ogTitle: null, ogDescription: null })]));
-  assert.ok(missing.some((f) => f.rule === 'missing-open-graph'));
+  const og = missing.find((f) => f.rule === 'missing-open-graph');
+  assert.ok(og);
+  assert.equal(og!.status, 'NOTE');
+  assert.notEqual(og!.severity, 'critical');
 
   const partial = analyzeSeo(makeDiscovery([makePage({ ogTitle: 'Has one', ogDescription: null })]));
   assert.ok(!partial.some((f) => f.rule === 'missing-open-graph'));
@@ -143,9 +158,12 @@ test('analyzeSeo() flags skipped heading levels from discovered headings', () =>
   assert.match(skipped!.detail, /h1/);
 });
 
-test('analyzeSeo() assigns FAIL status to a missing title', () => {
+test('analyzeSeo() does not fail a page solely for a missing title', () => {
   const findings = analyzeSeo(makeDiscovery([makePage({ title: '' })]));
-  assert.equal(findings.find((f) => f.rule === 'missing-title')?.status, 'FAIL');
+  const finding = findings.find((f) => f.rule === 'missing-title');
+  assert.equal(finding?.status, 'WARNING');
+  assert.equal(finding?.findingType, 'BEST PRACTICE');
+  assert.notEqual(finding?.status, 'FAIL');
 });
 
 test('analyzeSeo() assigns a unique id to every finding', () => {

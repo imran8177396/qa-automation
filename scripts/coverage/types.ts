@@ -376,6 +376,8 @@ export interface CoverageReport {
   playwrightBaseUrl: string;
   targetMismatch: boolean;
   notes: string[];
+  /** Authentication checkpoint coverage — separate from item coverage formula. */
+  authenticationCoverage?: import('./authentication-coverage-types').AuthenticationCoverageReport;
   totals: CoverageTotals;
   byKind: KindCoverage[];
   dimensions: DimensionCoverage[];

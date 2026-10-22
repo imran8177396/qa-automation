@@ -26,6 +26,7 @@ import {
   type SecurityFinding,
   type SecuritySummary,
 } from './security/types';
+import { runZapScan } from './security/zap/run';
 import {
   WELL_KNOWN_PATHS,
   extractSameOriginSourceMaps,
@@ -110,13 +111,15 @@ function writeReports(
   target: string | null,
   findings: SecurityFinding[],
   pagesAnalyzed: number,
-  originsAnalyzed: number
-): ReturnType<typeof tallyFindings> {
+  originsAnalyzed: number,
+  zap?: SecuritySummary['zap']
+): ReturnType<typeof tallyFindings> & { passed: boolean } {
   const counts = tallyFindings(findings);
+  const zapIncomplete = Boolean(zap && zap.status !== 'completed');
   const summary: SecuritySummary = {
     generatedAt: new Date().toISOString(),
     target,
-    passed: counts.failCount === 0,
+    passed: counts.failCount === 0 && !zapIncomplete,
     failCount: counts.failCount,
     passCount: counts.passCount,
     noteCount: counts.noteCount,
@@ -129,11 +132,12 @@ function writeReports(
     findings,
     disclaimer: SECURITY_DISCLAIMER,
     limitations: [...SECURITY_LIMITATIONS],
+    ...(zap ? { zap } : {}),
   };
   writeJson(path.join(PATHS.reports.security, 'summary.json'), summary);
   writeJson(path.join(PATHS.reports.security, 'results.json'), summary);
   fs.writeFileSync(path.join(PATHS.reports.security, 'findings.md'), renderFindingsMarkdown(summary), 'utf8');
-  return counts;
+  return { ...counts, passed: summary.passed };
 }
 
 function logStatusTable(findings: SecurityFinding[]): void {
@@ -320,11 +324,11 @@ async function main(): Promise<void> {
       rule: 'api-https',
       severity: 'info',
       detail:
-        'Documented API origin matches the website origin but no Sauce Demo REST was discovered — extra API routes were not invented',
+        'Documented API origin matches the website origin but no website REST was discovered — extra API routes were not invented',
       page: apiUrl,
       pagePath: pagePathOf(apiUrl),
       expected: 'documented API only when it is a distinct configured API',
-      actual: 'same origin as website; Sauce Demo XHR was not invented',
+      actual: 'same origin as website; website XHR was not invented',
     });
   } else if (apiUrl) {
     logStep(`Documented API hygiene GET ${apiUrl}`);
@@ -335,7 +339,10 @@ async function main(): Promise<void> {
     findings.push(...collectApiHygieneFindings({ apiUrl: null }));
   }
 
-  const counts = writeReports(target, findings, pages.length, origins.size);
+  const zap = runZapScan({ config, target });
+  findings.push(...zap.findings);
+
+  const counts = writeReports(target, findings, pages.length, origins.size, zap.record ?? undefined);
   logStatusTable(findings);
   logStep(
     `PASS ${counts.passCount} · FAIL ${counts.failCount} · WARNING ${counts.warningCount} · NOTE ${counts.noteCount} · NOT_TESTED ${counts.notTestedCount} · BLOCKED ${counts.blockedCount}`
@@ -343,7 +350,7 @@ async function main(): Promise<void> {
 
   const unreachable =
     counts.blockedCount > 0 && counts.passCount === 0 && counts.failCount === 0 && counts.warningCount === 0;
-  if (counts.failCount === 0 && !unreachable) {
+  if (counts.passed && !unreachable) {
     logSuccess('Security QA observations recorded');
     return;
   }

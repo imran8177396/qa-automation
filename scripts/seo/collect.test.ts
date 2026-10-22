@@ -27,7 +27,7 @@ function mockProbe(): SeoProbe {
   };
 }
 
-test('collectSeoSuiteFindings() records robots/sitemap FAIL on HTML fallback and duplicate-title NOT_TESTED', async () => {
+test('collectSeoSuiteFindings() records robots HTML as FAIL and a well-known sitemap miss as not applicable', async () => {
   const config = { seo: { enabled: true }, urls: { website: 'https://example.com/', api: '' } } as QaConfig;
   const findings = await collectSeoSuiteFindings({
     discovery: makeDiscoveryResult([makeDiscoveredPage()]),
@@ -36,7 +36,7 @@ test('collectSeoSuiteFindings() records robots/sitemap FAIL on HTML fallback and
     probe: mockProbe(),
   });
   assert.equal(findings.find((row) => row.rule === 'robots-txt')?.status, 'FAIL');
-  assert.equal(findings.find((row) => row.rule === 'sitemap-xml')?.status, 'FAIL');
+  assert.equal(findings.find((row) => row.rule === 'sitemap-xml')?.status, 'NOT_APPLICABLE');
   assert.equal(findings.find((row) => row.rule === 'duplicate-title')?.status, 'NOT_TESTED');
   assert.equal(findings.find((row) => row.rule === 'missing-path-404')?.status, 'NOT_TESTED');
   assert.equal(findings.find((row) => row.rule === 'title')?.status, 'PASS');

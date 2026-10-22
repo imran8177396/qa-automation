@@ -1,4 +1,5 @@
 import type { AuthAttempt } from './auth-session';
+import type { NormalizedPageAuthentication } from '../auth/discovery-types';
 import type { ApiCallRecord } from './api-observe';
 import type { AuthenticatedCoverage } from './authenticated-coverage';
 import type {
@@ -7,6 +8,7 @@ import type {
   UnresolvedDiscoveryChannel,
 } from './screens';
 import type { UiElementRecord } from './ui-scan';
+import type { InventoryAuthenticationScope } from './authentication-scope';
 
 /**
  * Normalized discovery inventory — ten categories always present.
@@ -39,6 +41,7 @@ export interface DiscoveryPage {
   url: string;
   name?: string;
   source: string;
+  authentication?: InventoryAuthenticationScope;
 }
 
 export interface DiscoveryUiElement {
@@ -47,6 +50,7 @@ export interface DiscoveryUiElement {
   selector?: string | null;
   elementType: string;
   source: string;
+  authentication?: InventoryAuthenticationScope;
 }
 
 export interface DiscoveryForm {
@@ -55,6 +59,7 @@ export interface DiscoveryForm {
   selector?: string | null;
   method?: string | null;
   source: string;
+  authentication?: InventoryAuthenticationScope;
 }
 
 export interface DiscoveryWorkflow {
@@ -142,6 +147,8 @@ export interface DiscoveryInventoryPageInput {
   /** Explicit critical flag from config/discovery — never inferred from homepage. */
   critical?: boolean;
   source?: string;
+  authDiscovery?: NormalizedPageAuthentication;
+  authentication?: InventoryAuthenticationScope;
 }
 
 /** Configured or observed API request with optional parameter metadata. */
@@ -317,6 +324,15 @@ function mapAuthPoints(
   }
 
   for (const page of pages) {
+    if (page.authDiscovery?.pageType === 'LOGIN_PAGE') {
+      push({
+        url: page.url,
+        name: page.name ?? page.title ?? page.authDiscovery.route,
+        evidence: page.authDiscovery.reason || 'login page evidence from authentication discovery',
+        source: 'auth-detection',
+      });
+    }
+
     const route = page.route ?? (() => {
       try {
         const parsed = new URL(page.url);
@@ -350,6 +366,7 @@ export function buildDiscoveryInventory(artifacts: DiscoveryInventoryArtifacts =
     url: page.url,
     name: page.name ?? page.title,
     source: page.source ?? PAGE_SOURCE,
+    authentication: page.authentication,
   }));
 
   const uiMapped: DiscoveryUiElement[] = (uiElements ?? []).map((el) => ({
@@ -358,6 +375,7 @@ export function buildDiscoveryInventory(artifacts: DiscoveryInventoryArtifacts =
     selector: el.locator,
     elementType: el.elementType,
     source: UI_SOURCE,
+    authentication: el.authentication,
   }));
 
   const forms: DiscoveryForm[] = (uiElements ?? [])
@@ -368,6 +386,7 @@ export function buildDiscoveryInventory(artifacts: DiscoveryInventoryArtifacts =
       selector: el.locator,
       method: el.formMethod ?? null,
       source: UI_SOURCE,
+      authentication: el.authentication,
     }));
 
   const workflows: DiscoveryWorkflow[] = artifacts.workflows ? [...artifacts.workflows] : [];

@@ -19,6 +19,9 @@ import {
   resolveConfiguredPlaywrightBaseUrl,
 } from './scripts/lib/suite-origin';
 import { activePlaywrightLimits } from './scripts/orchestrator/fast-mode';
+import { playwrightSessionUseOptions } from './scripts/lib/playwright-session-use';
+import { playwrightProductSpecIgnore } from './scripts/lib/ui-target';
+import { MAX_INFRA_RETRIES } from './scripts/playwright/attempts';
 
 const rootDir = __dirname;
 const generatedEnvPath = path.join(rootDir, 'config', 'generated.env');
@@ -96,12 +99,14 @@ const DEFAULT_LOCAL_RETRIES = 0;
  * fails every attempt stays FAIL; one that only passes on retry is reported flaky.
  * Retries are never a way to turn a real failure green.
  */
-const retries =
+const configuredRetries =
   typeof qaConfig.playwright?.retries === 'number'
     ? qaConfig.playwright.retries
     : process.env.CI
       ? DEFAULT_CI_RETRIES
       : DEFAULT_LOCAL_RETRIES;
+/** One infrastructure retry. Assertion failures stay failed in the attempt ledger. */
+const retries = Math.min(configuredRetries, MAX_INFRA_RETRIES);
 
 /** Playwright's own default. Override per project via `qa.config.json` playwright.testIdAttribute. */
 const DEFAULT_TEST_ID_ATTRIBUTE = 'data-testid';
@@ -119,7 +124,14 @@ const projects = engineProjects();
 export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '**/*.spec.ts',
-  testIgnore: ['**/visual/**', '**/responsive/**', '**/accessibility/**', '**/workflows/**', '**/performance/**'],
+  testIgnore: [
+    '**/visual/**',
+    '**/responsive/**',
+    '**/accessibility/**',
+    '**/workflows/**',
+    '**/performance/**',
+    ...playwrightProductSpecIgnore(),
+  ],
   outputDir: path.relative(rootDir, playwrightSuiteOutputDir(suiteName)).replace(/\\/g, '/'),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
@@ -135,10 +147,10 @@ export default defineConfig({
   ],
   use: {
     baseURL: resolvedBaseUrl,
+    ...playwrightSessionUseOptions(resolvedBaseUrl),
     headless,
     testIdAttribute,
     ...PLAYWRIGHT_FAILURE_ARTIFACTS,
-    trace: 'off',
     video: 'off',
     actionTimeout: limits.actionTimeoutMs,
     navigationTimeout: limits.navigationTimeoutMs,

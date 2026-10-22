@@ -4,8 +4,13 @@ import { loadConfig } from '../lib/load-config';
 import { loadRuntimeEnv } from '../lib/load-runtime-env';
 import { PATHS } from '../lib/paths';
 import { resolveDiscoveryConfig } from '../core/scope';
-import { resolveSafetyConfig } from '../core/safety-policy';
-import { crawl } from './crawler';
+import { redactSecrets, resolveSafetyConfig } from '../core/safety-policy';
+import { runPhasedDiscovery } from './discovery-pipeline';
+import {
+  buildAuthenticationOrchestration,
+  formatAuthenticationOrchestrationBanner,
+  writeAuthenticationOrchestration,
+} from '../orchestrator/authentication-integration';
 import { buildPageMap, type PageMap } from './page-map';
 import { attachApiObserver, buildApiInventory, type ApiCallRecord, type ApiInventory } from './api-observe';
 import { buildUiInventory, scanPageUi, type UiElementRecord, type UiInventory } from './ui-scan';
@@ -21,7 +26,10 @@ import { readJsonIfExists, writeJson } from './write-json';
 import { logStep, logSuccess, logWarn } from '../lib/logger';
 import { analyzeSeo, isSeoSkippedPage } from '../seo/analyze-seo';
 import { discoveryCredentials } from './credentials';
+import { sanitizeDiscoveryForPersistence } from '../auth/sanitize-persistence';
 import { tryDiscoveryLogin, type AuthAttempt } from './auth-session';
+import type { InventoryAuthenticationScope } from './authentication-scope';
+import type { PageMapEntry } from './page-map';
 
 export interface DiscoverResult {
   pageMap: PageMap;
@@ -52,19 +60,38 @@ export async function runPageDiscoveryWithAuth(url: string, maxPages?: number): 
   loadRuntimeEnv();
   const config = loadConfig();
   const safety = resolveSafetyConfig(config.safety);
-  const credentials = discoveryCredentials();
+  const envCredentials = discoveryCredentials();
   const options = resolveDiscoveryConfig({ ...config.discovery, maxPages: maxPages ?? config.discovery?.maxPages });
 
   logStep('Discovering pages / routes / navigation');
-  if (credentials) {
+  if (envCredentials) {
     logStep('QA_USERNAME/QA_PASSWORD present — will use an observed login form only (no invented catalog)');
   } else {
-    logWarn('QA_USERNAME/QA_PASSWORD not set — discovering unauthenticated pages only');
+    logWarn('QA_USERNAME/QA_PASSWORD not set — interactive prompt may run locally when auth is required');
   }
 
-  const discovery = await crawl(url, { ...options, safety, credentials });
+  const phased = await runPhasedDiscovery(url, {
+    ...options,
+    safety,
+    credentials: envCredentials ?? undefined,
+  });
+  const discovery = phased.result;
   fs.mkdirSync(PATHS.reports.discovery, { recursive: true });
-  writeJson(PATHS.discoveryFile, discovery);
+  writeJson(PATHS.discoveryFile, sanitizeDiscoveryForPersistence(discovery));
+  const authOrchestration = buildAuthenticationOrchestration({
+    discovery,
+    credentialsSource: phased.credentialsSource,
+    auth: discovery.auth,
+  });
+  writeAuthenticationOrchestration(authOrchestration);
+  logSuccess(formatAuthenticationOrchestrationBanner(authOrchestration));
+  if (discovery.authenticationDiscovery && discovery.authenticationDiscovery.length > 0) {
+    writeJson(PATHS.authenticationDiscoveryFile, {
+      generatedAt: discovery.crawledAt,
+      seedUrl: discovery.seedUrl,
+      pages: discovery.authenticationDiscovery,
+    });
+  }
   const seoEligible = discovery.pages.filter((page) => !isSeoSkippedPage(page));
   const seoAnalysis = {
     analyzedAt: discovery.crawledAt,
@@ -80,41 +107,57 @@ export async function runPageDiscoveryWithAuth(url: string, maxPages?: number): 
   logSuccess(`Page map: ${pageMap.pages.length} page(s), ${pageMap.routes.length} route(s) → ${PATHS.pageMapFile}`);
   if (discovery.auth) {
     const state = discovery.auth.succeeded ? 'authenticated' : 'unauthenticated / gated';
-    logSuccess(`Auth session: ${state} — ${discovery.auth.reason}`);
+    logSuccess(`Auth session: ${state} — ${redactSecrets(discovery.auth.reason)}`);
   }
   return { pageMap, auth: discovery.auth };
 }
 
-export async function runUiAndApiDiscovery(
-  pageMap: PageMap,
-  auth?: AuthAttempt
-): Promise<{ ui: UiInventory; api: ApiInventory }> {
-  loadRuntimeEnv();
-  const credentials = discoveryCredentials();
-  const browser = await chromium.launch();
-  const context = await browser.newContext();
-  const elements: UiElementRecord[] = [];
-  const calls: ApiCallRecord[] = [];
-  let pagesScanned = 0;
-  const ids = testIdAttributes();
+function pageScanScope(pageInfo: PageMapEntry): InventoryAuthenticationScope {
+  return pageInfo.authentication ?? 'UNKNOWN';
+}
 
+function shouldScanInPublicContext(pageInfo: PageMapEntry): boolean {
+  if (pageInfo.access === 'gated') return false;
+  return pageScanScope(pageInfo) !== 'AUTHENTICATED';
+}
+
+function shouldScanInAuthenticatedContext(pageInfo: PageMapEntry, auth?: AuthAttempt): boolean {
+  if (!auth?.succeeded) return false;
+  if (pageInfo.access === 'gated') return true;
+  return pageScanScope(pageInfo) === 'AUTHENTICATED';
+}
+
+function isRunnablePage(pageInfo: PageMapEntry): boolean {
+  if (pageInfo.error || pageInfo.status === null || pageInfo.status >= 400) return false;
+  return true;
+}
+
+async function scanPagesWithContext(
+  browser: Awaited<ReturnType<typeof chromium.launch>>,
+  pages: PageMapEntry[],
+  scope: InventoryAuthenticationScope,
+  ids: string[],
+  calls: ApiCallRecord[],
+  loginFirst: boolean,
+  seedUrl: string,
+  credentials: ReturnType<typeof discoveryCredentials>
+): Promise<{ elements: UiElementRecord[]; pagesScanned: number }> {
+  const elements: UiElementRecord[] = [];
+  let pagesScanned = 0;
+  const context = await browser.newContext();
   try {
-    if (credentials && (auth?.succeeded || auth === undefined)) {
+    if (loginFirst && credentials) {
       const bootstrap = await context.newPage();
       try {
-        await bootstrap.goto(pageMap.seedUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await bootstrap.goto(seedUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
         await tryDiscoveryLogin(bootstrap, credentials);
       } finally {
         await bootstrap.close();
       }
     }
 
-    for (const pageInfo of pageMap.pages) {
-      if (pageInfo.access === 'gated') {
-        logWarn(`UI/API scan skipped for ${pageInfo.url} (behind authentication — not invented)`);
-        continue;
-      }
-      if (pageInfo.error || pageInfo.status === null || pageInfo.status >= 400) {
+    for (const pageInfo of pages) {
+      if (!isRunnablePage(pageInfo)) {
         logWarn(`UI/API scan skipped for ${pageInfo.url} (status ${pageInfo.status ?? 'n/a'})`);
         continue;
       }
@@ -123,7 +166,10 @@ export async function runUiAndApiDiscovery(
       const detach = attachApiObserver(page, pageInfo.url, calls);
       try {
         await page.goto(pageInfo.url, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        const pageElements = await scanPageUi(page, pageInfo.url, { testIdAttributes: ids });
+        const pageElements = await scanPageUi(page, pageInfo.url, {
+          testIdAttributes: ids,
+          authentication: scope,
+        });
         elements.push(...pageElements);
         pagesScanned += 1;
       } catch (error) {
@@ -135,6 +181,62 @@ export async function runUiAndApiDiscovery(
     }
   } finally {
     await context.close();
+  }
+  return { elements, pagesScanned };
+}
+
+export async function runUiAndApiDiscovery(
+  pageMap: PageMap,
+  auth?: AuthAttempt
+): Promise<{ ui: UiInventory; api: ApiInventory }> {
+  loadRuntimeEnv();
+  const credentials = discoveryCredentials();
+  const browser = await chromium.launch();
+  const elements: UiElementRecord[] = [];
+  const calls: ApiCallRecord[] = [];
+  let pagesScanned = 0;
+  const ids = testIdAttributes();
+
+  const publicPages = pageMap.pages.filter(shouldScanInPublicContext);
+  const authedPages = pageMap.pages.filter((page) => shouldScanInAuthenticatedContext(page, auth));
+
+  try {
+    if (publicPages.length > 0) {
+      const publicScan = await scanPagesWithContext(
+        browser,
+        publicPages,
+        'PUBLIC',
+        ids,
+        calls,
+        false,
+        pageMap.seedUrl,
+        credentials
+      );
+      elements.push(...publicScan.elements);
+      pagesScanned += publicScan.pagesScanned;
+    }
+
+    if (authedPages.length > 0) {
+      const authedScan = await scanPagesWithContext(
+        browser,
+        authedPages,
+        'AUTHENTICATED',
+        ids,
+        calls,
+        true,
+        pageMap.seedUrl,
+        credentials
+      );
+      elements.push(...authedScan.elements);
+      pagesScanned += authedScan.pagesScanned;
+    }
+
+    for (const pageInfo of pageMap.pages) {
+      if (pageInfo.access === 'gated' && !auth?.succeeded) {
+        logWarn(`UI/API scan skipped for ${pageInfo.url} (behind authentication — not invented)`);
+      }
+    }
+  } finally {
     await browser.close();
   }
 
@@ -169,8 +271,7 @@ export async function runFullDiscovery(url: string, maxPages?: number): Promise<
     pageMap,
     ui,
     auth: auth ?? pageMap.auth,
-    // No caller session object — do not invent roles. Extra gates stay REQUIRES_CONFIGURATION.
-    session: { established: false },
+    session: { established: Boolean(auth?.succeeded ?? pageMap.auth?.succeeded) },
   });
   pageMap.screens = screenInventory.screens;
   pageMap.unresolvedChannels = screenInventory.unresolvedChannels;
@@ -192,6 +293,8 @@ export async function runFullDiscovery(url: string, maxPages?: number): Promise<
       title: page.title,
       route: page.route,
       source: 'crawl',
+      authDiscovery: page.authDiscovery,
+      authentication: page.authentication,
     })),
     uiElements: uiWithScreens.elements,
     apiRequests: apiCallsToInventoryInputs(api.calls),

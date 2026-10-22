@@ -6,18 +6,20 @@ alwaysApply: false
 
 # SEO and Content QA
 
+Technical SEO rules for `scripts/seo/` and `scripts/run-seo.ts` live in `seo-testing.mdc`. This file still covers structural content QA and the shared execution commands.
+
 Apply when editing `scripts/seo/`, `scripts/content/`, `scripts/run-seo.ts`, `scripts/run-content.ts`, or the `seo` / `content` sections of `qa.config.json`.
 
 ## Technical SEO is not a ranking audit
 
-`npm run test:seo` observes metadata and GET behavior: title, meta description, canonical, Open Graph, image alt, robots.txt, sitemap.xml, URL consistency, duplicate-URL indicators, 404, and redirects.
+`npm run test:seo -- --url "<WEBSITE_URL>"` observes technical signals. A missing sitemap, a missing robots.txt, more than one H1, title or meta description length, keyword density, empty decorative alt, or missing Open Graph is not an automatic critical failure. Best-practice gaps are warnings. Observations are not failures. See `seo-testing.mdc`.
 
 Do **not**:
 
 - Invent a preferred trailing-slash, www, or scheme policy
 - Judge a redirect destination correct unless `qa.config.json` (or the local fixture probe) names it
 - Treat a passing run as “the site will rank”
-- Replace discovery `analyzeSeo` — extend it; keep Layer 2.11 honest
+- Replace discovery — extend it; keep the SEO section honest
 
 ## Content QA is not fact-checking
 

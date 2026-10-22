@@ -102,7 +102,7 @@ export function planResponsiveChecks(): ResponsiveCheckPlan[] {
       },
       {
         id: 'RESP-login-live',
-        name: 'Sauce Demo login responsive matrix',
+        name: 'Live-origin login responsive matrix',
         status: 'NOT_APPLICABLE',
         reason: 'UI target is the local fixture — live-origin login viewports are not in scope.',
       },
@@ -145,9 +145,9 @@ export function planResponsiveChecks(): ResponsiveCheckPlan[] {
       name: 'Typography remains readable',
       status: heading || loginForm ? 'APPLICABLE' : 'NOT_APPLICABLE',
       reason: heading
-        ? 'Headings were observed on the discovered login page (h4 on Sauce Demo; no h1).'
+        ? 'Headings were observed on the discovered page.'
         : loginForm
-          ? 'Body/form text is present on the login page even without an h1.'
+          ? 'Form text is present on the discovered page even without a heading.'
           : 'No heading or form text was observed.',
     },
     {
@@ -167,25 +167,25 @@ export function planResponsiveChecks(): ResponsiveCheckPlan[] {
       name: 'Mobile menu',
       status: 'NOT_APPLICABLE',
       reason:
-        'No navigation or menu toggle was observed on the unauthenticated login page. A compact chrome pattern was not invented.',
+        'No navigation or menu toggle was observed on the discovered page. A compact chrome pattern was not invented.',
     },
     {
       id: 'RESP-hero',
       name: 'Hero / marketing band',
       status: 'NOT_APPLICABLE',
-      reason: 'No hero landmark was observed on the discovered login page.',
+      reason: 'No hero landmark was observed on the discovered page.',
     },
     {
       id: 'RESP-cards',
       name: 'Cards',
       status: 'NOT_APPLICABLE',
-      reason: 'No card grid was observed on the discovered login page.',
+      reason: 'No card grid was observed on the discovered page.',
     },
     {
       id: 'RESP-grid',
       name: 'Feature grids',
       status: 'NOT_APPLICABLE',
-      reason: 'No feature grid was observed on the discovered login page.',
+      reason: 'No feature grid was observed on the discovered page.',
     },
     {
       id: 'RESP-table',
@@ -200,7 +200,7 @@ export function planResponsiveChecks(): ResponsiveCheckPlan[] {
       reason: categoryReason(
         inventory,
         'image',
-        'No <img> observed (Sauce Demo bot is a CSS background, not an image element).'
+        'No <img> element was observed in discovery.'
       ),
     },
     {

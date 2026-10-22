@@ -151,7 +151,7 @@ export function planAccessibilityChecks(): AccessibilityCheckPlan[] {
       },
       {
         id: 'A11Y-login-live',
-        name: 'Sauce Demo login a11y',
+        name: 'Live-origin login a11y',
         status: 'NOT_APPLICABLE',
         reason: 'UI target is the local fixture — live-origin login a11y is not in scope.',
       },
@@ -198,7 +198,7 @@ export function planAccessibilityChecks(): AccessibilityCheckPlan[] {
       name: 'Headings and semantic structure',
       status: heading || Boolean(discoveredPage) ? 'APPLICABLE' : 'NOT_APPLICABLE',
       reason: heading
-        ? 'Headings were observed on the discovered login page (h4 on Sauce Demo; no h1).'
+        ? 'Headings were observed on the discovered page.'
         : discoveredPage
           ? 'Public page is executed — heading hierarchy is observed on the live DOM.'
           : 'No headings were observed on the discovered page.',
@@ -249,7 +249,7 @@ export function planAccessibilityChecks(): AccessibilityCheckPlan[] {
       reason: categoryReason(
         inventory,
         'image',
-        'No <img> observed (Sauce Demo bot is a CSS background, not an image element).'
+        'No <img> element was observed in discovery.'
       ),
     },
     {

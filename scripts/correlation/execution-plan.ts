@@ -188,8 +188,8 @@ export function buildWorkflowExecutionPlan(
       ? `${inferred.length} inferred discovery workflow(s) recorded (${executable.filter((row) => row.kind === 'inferred-navigation').length} non-destructive navigation executable).`
       : 'No inferred discovery workflows were present.',
     applicability.fixtureSelfCheck.status === 'APPLICABLE'
-      ? 'Fixture self-check is APPLICABLE (framework only — not Sauce Demo coverage).'
-      : 'Fixture self-check is recorded separately and is not Sauce Demo coverage.',
+      ? 'Fixture self-check is APPLICABLE (framework only — not product-origin coverage).'
+      : 'Fixture self-check is recorded separately and is not product-origin coverage.',
     'UI (test:e2e / test:ui), API (test:api), and combined (test:workflows) suites stay separate.',
   ];
 

@@ -30,14 +30,17 @@ export function classifySitemapXml(input: {
 
   const contentType = headerValue(input.probe.headers, 'content-type') ?? '';
   if (input.probe.status === 404) {
+    const advertised = input.source === 'robots';
     return {
       id: input.nextId(),
       rule,
-      severity: 'medium',
-      status: 'FAIL',
+      severity: advertised ? 'high' : 'info',
+      status: advertised ? 'FAIL' : 'NOT_APPLICABLE',
       page: input.url,
-      detail: `${input.source === 'robots' ? 'Sitemap listed in robots.txt' : 'sitemap.xml'} returned 404.`,
-      expected: '200 with urlset or sitemapindex XML',
+      detail: advertised
+        ? 'A sitemap URL listed in robots.txt returned 404.'
+        : 'sitemap.xml returned 404. A sitemap is not required for every site, so this was not marked FAIL.',
+      expected: advertised ? '200 sitemap XML for a URL advertised in robots.txt' : 'sitemap XML when the site publishes one',
       actual: '404',
     };
   }
@@ -56,31 +59,44 @@ export function classifySitemapXml(input: {
     };
   }
 
-  if (input.probe.status >= 400) {
+  if (input.probe.status >= 500) {
     return {
       id: input.nextId(),
       rule,
       severity: 'medium',
-      status: 'FAIL',
+      status: 'BLOCKED',
       page: input.url,
-      detail: `sitemap returned HTTP ${input.probe.status}.`,
-      expected: '200 with urlset or sitemapindex XML',
+      detail: `sitemap returned HTTP ${input.probe.status}. The document was not judged.`,
+      expected: 'a completed GET of the sitemap URL',
+      actual: String(input.probe.status),
+    };
+  }
+
+  if (input.probe.status >= 400) {
+    return {
+      id: input.nextId(),
+      rule,
+      severity: 'low',
+      status: 'WARNING',
+      page: input.url,
+      detail: `sitemap returned HTTP ${input.probe.status}. A non-200 is not automatically an SEO defect.`,
+      expected: '200 sitemap XML when a sitemap is published',
       actual: String(input.probe.status),
     };
   }
 
   if (!looksLikeSitemapXml(input.probe.body, contentType)) {
+    const advertised = input.source === 'robots';
     return {
       id: input.nextId(),
       rule,
-      severity: 'medium',
-      status: 'FAIL',
+      severity: advertised ? 'medium' : 'info',
+      status: advertised ? 'FAIL' : 'NOT_APPLICABLE',
       page: input.url,
-      detail:
-        input.source === 'well-known'
-          ? 'GET /sitemap.xml did not return sitemap XML (HTML or empty body). Common on SPA fallbacks.'
-          : 'Sitemap URL from robots.txt did not return sitemap XML.',
-      expected: '<urlset> or <sitemapindex>',
+      detail: advertised
+        ? 'Sitemap URL from robots.txt did not return sitemap XML.'
+        : 'GET /sitemap.xml did not return sitemap XML (HTML or empty body). A sitemap is not required, so a well-known miss was not marked FAIL.',
+      expected: advertised ? '<urlset> or <sitemapindex>' : 'sitemap XML when the site publishes one',
       actual: looksLikeHtmlDocument(input.probe.body, contentType)
         ? `HTTP ${input.probe.status} HTML`
         : `HTTP ${input.probe.status} non-sitemap body`,

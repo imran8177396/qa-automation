@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { PATHS } from '../lib/paths';
+import { PATHS, ROOT } from '../lib/paths';
 import { loadConfig } from '../lib/load-config';
 import { resolveConfiguredPlaywrightBaseUrl } from '../lib/suite-origin';
 import { readJsonIfExists, writeJson } from '../discovery/write-json';
@@ -18,7 +18,13 @@ import { loadExecutionEvidence, loadSuiteExecutionNotes, playwrightResultsExist 
 import { applyEvidence } from './match';
 import { calculateCoverage } from './calculate';
 import { plannedChecksToCoverageItems, summarizeScenarioInventory } from './planned-scenario-items';
-import { renderCoverageFindings, renderCoverageMatrix, renderTestInventory, renderUncovered } from './markdown';
+import { explorationCoverageNote } from '../exploration/coverage-note';
+import {
+  renderCoverageFindings,
+  renderCoverageMatrix,
+  renderTestInventory,
+  renderUncovered,
+} from './markdown';
 import { displayCoverageStatus } from './project-status';
 import type { CoverageReport, CoverageStatus, CoverageSummary } from './types';
 import {
@@ -38,6 +44,25 @@ import {
   renderCoverageSeparation,
   type CoverageSeparationInput,
 } from './coverage-separation';
+import { buildAuthenticationCoverage } from './authentication-coverage';
+import { readAuthenticationOrchestration } from '../orchestrator/authentication-integration';
+import { readSessionLifecycleReport } from '../auth/run-session-lifecycle';
+import { sessionArtifactMatchesTarget } from '../core/target-policy/policy';
+import { spawnSync } from 'child_process';
+
+function loadSessionLifecycleForCoverage() {
+  const existing = readSessionLifecycleReport();
+  const target = resolveConfiguredPlaywrightBaseUrl();
+  if (existing && !sessionArtifactMatchesTarget(existing, target)) return null;
+  if (existing) return existing;
+  if (process.env.QA_SKIP_SESSION_LIFECYCLE === '1') return null;
+  spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tsx', 'scripts/auth/run-session-lifecycle.ts'], {
+    cwd: ROOT,
+    stdio: 'ignore',
+    env: process.env,
+  });
+  return readSessionLifecycleReport();
+}
 
 /** Map a planned check into the uniqueness deduper without inventing fields. */
 function plannedCheckToDedupable(check: PlannedCheck): DedupableTestCase {
@@ -210,6 +235,10 @@ export function runCoverage(): CoverageReport {
   notes.push(
     'Project statuses NOT_TESTED / REQUIRES_CONFIGURATION / NOT_EXECUTED / NOT_DISCOVERED map to BLOCKED / SKIPPED WITH REASON / NOT APPLICABLE / UNCOVERED with a reason — never omitted.'
   );
+  notes.push(explorationCoverageNote());
+  notes.push(
+    'Failure recovery does not increase coverage. RECOVERED_AFTER_FAILURE still counts the original attempt as FAIL.'
+  );
   notes.push(...loadSuiteExecutionNotes());
 
   if (!pageMap && !ui) {
@@ -250,6 +279,25 @@ export function runCoverage(): CoverageReport {
     config,
     testTypeDimensions: { loadEngineSummariesFromDisk: true },
   });
+
+  const sessionLifecycle = loadSessionLifecycleForCoverage();
+  const authenticationCoverage = buildAuthenticationCoverage({
+    pageMap,
+    ui,
+    discovery,
+    records: report.records,
+    orchestration: readAuthenticationOrchestration(),
+    seedUrl: report.seedUrl,
+    sessionLifecycle,
+  });
+  report.authenticationCoverage = authenticationCoverage;
+  if (authenticationCoverage.hasResidualGaps) {
+    report.totals.complete = false;
+    notes.push(
+      'Authentication coverage has residual gaps (BLOCKED / UNTESTED / UNKNOWN / failed login). Do not claim 100% product or authentication coverage.'
+    );
+    report.notes = notes;
+  }
 
   if (report.targetMismatch) {
     notes.push(
@@ -413,6 +461,7 @@ export function runCoverage(): CoverageReport {
   fs.writeFileSync(PATHS.uncoveredItemsDoc, renderUncovered(report), 'utf8');
   fs.writeFileSync(PATHS.coverageFindingsDoc, renderCoverageFindings(report), 'utf8');
   writeJson(PATHS.coverageJsonFile, report);
+  writeJson(PATHS.authenticationCoverageFile, authenticationCoverage);
   writeJson(PATHS.coverageSummaryFile, summary);
   writeJson(PATHS.coverageRiskAreasFile, {
     generatedAt: report.generatedAt,
@@ -492,7 +541,20 @@ export function printCoverageSummary(report: CoverageReport): void {
   logSuccess(`test-inventory.md       ${PATHS.testInventoryDoc}`);
   logSuccess(`coverage-matrix.md      ${PATHS.coverageMatrixDoc}`);
   logSuccess(`uncovered-test-items.md ${PATHS.uncoveredItemsDoc}`);
+  if (report.authenticationCoverage) {
+    logStep('Authentication coverage');
+    for (const row of report.authenticationCoverage.headline) {
+      console.log(`${row.label.padEnd(32)} ${row.status}${row.detail ? ` (${row.detail})` : ''}`);
+    }
+    console.log(
+      `protected routes   discovered=${report.authenticationCoverage.protectedRoutes.discovered} tested=${report.authenticationCoverage.protectedRoutes.tested} blocked=${report.authenticationCoverage.protectedRoutes.blocked}`
+    );
+    if (report.authenticationCoverage.hasResidualGaps) {
+      logWarn('Authentication coverage has residual gaps — complete=false');
+    }
+  }
   logSuccess(`coverage.json           ${PATHS.coverageJsonFile}`);
+  logSuccess(`authentication-coverage.json ${PATHS.authenticationCoverageFile}`);
   logSuccess(`summary.json            ${PATHS.coverageSummaryFile}`);
   logSuccess(`risk-areas.json         ${PATHS.coverageRiskAreasFile}`);
   logSuccess(`dimensions.json         ${PATHS.coverageDimensionsFile}`);

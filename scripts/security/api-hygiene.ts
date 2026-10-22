@@ -20,7 +20,7 @@ export function collectApiHygieneFindings(input: {
         status: 'NOT_TESTED',
         rule: 'api-https',
         severity: 'info',
-        detail: 'No documented API URL is configured — Sauce Demo REST was not invented',
+        detail: 'No documented API URL is configured — website REST was not invented',
         expected: 'qa.config.json urls.api when an API is documented',
         actual: 'no API URL',
       },

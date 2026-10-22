@@ -12,6 +12,7 @@ import {
 } from './retest/preserve';
 import { writeRetestArtifacts } from './retest/report';
 import { RETEST_LIFECYCLE_STAGES, type RetestRunner, type RetestStageRunner, type RetestSummary } from './retest/types';
+import { applyRetestResults, blockedRecoveryIds, readRecoveryReport, writeRecoveryReport } from './recovery/recover';
 
 export { buildRetestFromAnalysis } from './retest/build';
 export { writeRetestArtifacts } from './retest/report';
@@ -55,6 +56,7 @@ export function runRetest(
     stageRunner?: RetestStageRunner;
     analysis?: FailureAnalysisSummary;
     skipPreserve?: boolean;
+    recoveryBlocked?: Map<string, string>;
   } = {}
 ): RetestSummary {
   const config = loadConfig();
@@ -101,7 +103,17 @@ export function runRetest(
       sourceFilter: options.sourceFilter,
       runner: options.runner,
       stageRunner: options.stageRunner,
+      recoveryBlocked: options.recoveryBlocked ?? blockedRecoveryIds(readRecoveryReport()),
     });
+    const existingRecovery = readRecoveryReport();
+    if (existingRecovery) {
+      writeRecoveryReport(
+        applyRetestResults(
+          existingRecovery,
+          summary.items.map((row) => ({ id: row.originalFailureId, retestStatus: row.retestStatus }))
+        )
+      );
+    }
     if (preserved) {
       summary.originalEvidenceDir = preserved.originalRoot;
     }

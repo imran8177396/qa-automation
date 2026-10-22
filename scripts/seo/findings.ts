@@ -12,6 +12,7 @@ export interface SeoCounts {
 }
 
 const EMPTY_SEVERITY: NonNullable<SeoSuiteSummary['bySeverity']> = {
+  critical: 0,
   high: 0,
   medium: 0,
   low: 0,
@@ -20,7 +21,7 @@ const EMPTY_SEVERITY: NonNullable<SeoSuiteSummary['bySeverity']> = {
 
 function statusOf(row: SeoFinding): SeoFindingStatus {
   if (row.status) return row.status;
-  if (row.severity === 'high') return 'FAIL';
+  if (row.severity === 'critical' || row.severity === 'high') return 'FAIL';
   if (row.severity === 'medium') return 'WARNING';
   return 'NOTE';
 }
@@ -37,7 +38,7 @@ export function tallySeoFindings(findings: SeoFinding[]): SeoCounts {
     bySeverity,
   };
   for (const row of findings) {
-    bySeverity[row.severity] += 1;
+    if (row.severity in bySeverity) bySeverity[row.severity] += 1;
     switch (statusOf(row)) {
       case 'FAIL':
         counts.failCount += 1;
@@ -53,6 +54,9 @@ export function tallySeoFindings(findings: SeoFinding[]): SeoCounts {
         counts.noteCount += 1;
         break;
       case 'NOT_TESTED':
+      case 'UNKNOWN':
+      case 'REQUIRES_REVIEW':
+      case 'REQUIRES_CONFIGURATION':
         counts.notTestedCount += 1;
         break;
       case 'BLOCKED':
@@ -72,6 +76,9 @@ function escapeCell(value: string): string {
 const STATUS_ORDER: SeoFindingStatus[] = [
   'FAIL',
   'BLOCKED',
+  'REQUIRES_REVIEW',
+  'REQUIRES_CONFIGURATION',
+  'UNKNOWN',
   'WARNING',
   'NOTE',
   'NOT_TESTED',

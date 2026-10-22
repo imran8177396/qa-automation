@@ -1,4 +1,6 @@
 import { type Page, type Locator, expect } from '@playwright/test';
+import { activeTargetPolicy } from '../scripts/core/target-policy/runtime';
+import { assertNavigationAllowed } from '../scripts/core/target-policy/policy';
 
 /**
  * Shared navigation and assertions for Page Objects.
@@ -8,9 +10,15 @@ export class BasePage {
   constructor(protected readonly page: Page) {}
 
   async goto(path = '/'): Promise<void> {
+    const policy = activeTargetPolicy();
+    if (policy) assertNavigationAllowed(path, policy);
+    else if (/^https?:\/\//i.test(path)) {
+      throw new Error('Navigation to an absolute URL requires a validated target policy.');
+    }
     const response = await this.page.goto(path, { waitUntil: 'domcontentloaded' });
     expect(response, `expected a response for ${path}`).not.toBeNull();
     expect(response!.ok(), `${path} should return a successful status`).toBeTruthy();
+    if (policy) assertNavigationAllowed(this.page.url(), policy);
   }
 
   async expectHeadingVisible(): Promise<void> {

@@ -39,9 +39,9 @@ function identity(folderPath: string): ExecutionIdentity {
 }
 
 describe('master report sections', () => {
-  it('defines the 24 numbered sections plus appendices A–F in the release-readiness order', () => {
-    assert.equal(MASTER_NUMBERED_SECTION_COUNT, 24);
-    assert.equal(MASTER_SECTION_DEFS.length, 30);
+  it('defines the 27 numbered sections plus appendices A–F in the release-readiness order', () => {
+    assert.equal(MASTER_NUMBERED_SECTION_COUNT, 27);
+    assert.equal(MASTER_SECTION_DEFS.length, 33);
     assert.deepEqual(
       MASTER_SECTION_DEFS.map((row) => row.title),
       [
@@ -50,7 +50,9 @@ describe('master report sections', () => {
         'QA EXECUTION INFORMATION',
         'TEST SCOPE & ENVIRONMENT',
         'APPLICATION DISCOVERY',
+        'AUTHENTICATION',
         'COVERAGE',
+        'WEBSITE CLASSIFICATION & QA STRATEGY',
         'FUNCTIONAL UI / E2E',
         'RESPONSIVE TESTING',
         'CROSS-BROWSER TESTING',
@@ -62,6 +64,7 @@ describe('master report sections', () => {
         'SECURITY QA',
         'SEO QA',
         'CONTENT QA',
+        'CONSOLE ERRORS & FAILED REQUESTS',
         'WORKFLOW TESTING',
         'DEFECT / RISK SUMMARY',
         'FAILURE ANALYSIS',
@@ -92,7 +95,12 @@ describe('master report sections', () => {
     assert.notEqual(model.projectName, 'Schiwo');
     assert.equal(model.timezone, 'Asia/Karachi');
     assert.equal(model.timezoneOffset, '+05:00');
-    assert.equal(model.sections.length, 30);
+    assert.equal(model.sections.length, 33);
+    const intelligence = model.sections.find((row) => row.id === 'website-intelligence');
+    assert.equal(intelligence?.status, 'NOT_EXECUTED');
+    const defs = MASTER_SECTION_DEFS.map((row) => row.id);
+    assert.ok(defs.indexOf('website-intelligence') > defs.indexOf('coverage'));
+    assert.ok(defs.indexOf('website-intelligence') < defs.indexOf('functional-ui-e2e'));
     assert.equal(model.summary.kpis.totalTests, null);
     assert.equal(model.sections.find((row) => row.id === 'release-quality-assessment')?.title, 'RELEASE QUALITY ASSESSMENT');
     const discovery = model.sections.find((row) => row.id === 'application-discovery');
@@ -109,6 +117,83 @@ describe('master report sections', () => {
       assert.match(html, new RegExp(escaped));
     }
     assert.doesNotMatch(html, /defect-free website/i);
+  });
+
+  it('renders AUTHENTICATION after discovery with eighteen subsections and redacts secrets', () => {
+    const folder = tmpDir('auth');
+    const reportsRoot = tmpDir('auth-reports');
+    fs.mkdirSync(path.join(reportsRoot, 'discovery'), { recursive: true });
+    fs.mkdirSync(path.join(reportsRoot, 'coverage'), { recursive: true });
+    fs.writeFileSync(
+      path.join(reportsRoot, 'discovery', 'authentication-orchestration.json'),
+      JSON.stringify({
+        generatedAt: '2026-10-09T00:00:00.000Z',
+        seedUrl: 'https://example.test/login.html',
+        lifecycle: [],
+        caseId: 'AUTHENTICATED',
+        caseLabel: 'Case 2 — Authentication detected + credentials available',
+        authenticationRequired: true,
+        credentialsSource: 'env',
+        loginAttempted: true,
+        loginSucceeded: true,
+        verificationStatus: 'AUTHENTICATED',
+        protectedTesting: { status: 'ENABLED', reason: 'Authenticated discovery merged.' },
+        publicTestingContinues: true,
+        reauthenticateOnExpire: true,
+        authReason: null,
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(reportsRoot, 'coverage', 'authentication-coverage.json'),
+      JSON.stringify({
+        generatedAt: '2026-10-09T00:00:00.000Z',
+        seedUrl: 'https://example.test/',
+        authenticationRequired: true,
+        protectedRoutes: { discovered: 4, tested: 3, passed: 3, failed: 0, blocked: 1, unknown: 0, untested: 0 },
+        protectedUi: { discovered: 0, tested: 0, passed: 0, failed: 0, blocked: 0, unknown: 0, untested: 0 },
+        checkpoints: [{ id: 'AUTHENTICATION_DETECTION', label: 'Authentication detection', status: 'PASS', reason: 'Observed.' }],
+        headline: [],
+        hasResidualGaps: true,
+        claimsCompleteAuthenticationCoverage: false,
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(reportsRoot, 'discovery', 'discovery.json'),
+      JSON.stringify({
+        seedUrl: 'https://example.test/',
+        pages: [],
+        auth: {
+          attempted: true,
+          succeeded: true,
+          reason: 'password=supersecret token=abc',
+          loginPageUrl: 'https://user:pass@example.test/login.html',
+        },
+        authenticationDiscovery: [{ pageType: 'LOGIN_PAGE', url: 'https://example.test/login.html' }],
+      }),
+      'utf8'
+    );
+
+    const model = buildMasterReportModel({
+      identity: identity(folder),
+      folderPath: folder,
+      reportsRoot,
+    });
+    const defs = MASTER_SECTION_DEFS.map((row) => row.id);
+    assert.equal(defs.indexOf('authentication'), defs.indexOf('application-discovery') + 1);
+    const auth = model.sections.find((row) => row.id === 'authentication');
+    assert.equal(auth?.dataAvailable, true);
+    assert.equal(auth?.subsections?.length, 18);
+    assert.equal(auth?.fields.find((row) => row.label === 'Authentication Required')?.value, 'YES');
+    assert.equal(auth?.fields.find((row) => row.label === 'Authentication Status')?.value, 'AUTHENTICATED');
+    assert.equal(auth?.fields.find((row) => row.label === 'Login Verification')?.value, 'PASS');
+    const html = generateMasterReportHtml(model);
+    assert.match(html, /AUTHENTICATION/);
+    assert.match(html, /1\. Authentication Required/);
+    assert.match(html, /18\. Authentication Coverage/);
+    assert.doesNotMatch(html, /supersecret/);
+    assert.doesNotMatch(html, /\buser:pass@/);
   });
 
   it('embeds real module findings when artifacts exist', () => {
@@ -200,12 +285,13 @@ describe('master report sections', () => {
     const assessment = model.sections.find((row) => row.id === 'release-quality-assessment');
     assert.equal(executive?.fields.find((row) => row.label === 'Total Tests')?.value, String(model.summary.kpis.totalTests));
     assert.equal(matrix?.fields.find((row) => row.label === 'Total Tests')?.value, String(model.summary.kpis.totalTests));
-    assert.equal(assessment?.fields.find((row) => row.label === 'Failed')?.value, String(model.summary.kpis.failed));
-    assert.equal(model.summary.kpis.passed, 0);
-    assert.equal(model.summary.kpis.failed, 1);
+    assert.equal(assessment?.fields.find((row) => row.label === 'Failed')?.value, 'NOT_AVAILABLE');
+    assert.equal(model.summary.kpis.canonicalAvailable, false);
+    assert.equal(model.summary.kpis.passed, null);
+    assert.equal(model.summary.kpis.failed, null);
     assert.equal(model.summary.kpis.notTested, 1);
     assert.ok(model.summary.defects.some((row) => row.id === 'PAGE-0001' || row.description.includes('recorded failure') || row.id === 'failed-security'));
-    assert.ok(model.summary.recommendedActions.every((row) => row.defectOrTestId && row.problem));
+    assert.ok(model.summary.recommendedActions.every((row) => row.defectOrTestId && row.whatFailed && row.fix));
   });
 
   it('writes MASTER-QA-REPORT files into the history folder after archiveToHistory', () => {
@@ -246,8 +332,208 @@ describe('master report sections', () => {
       sections: Array<{ title: string }>;
       summary: { kpis: { failed: number | null } };
     };
-    assert.equal(parsed.sections.length, 30);
+    assert.equal(parsed.sections.length, 33);
     assert.ok(parsed.sections.some((row) => row.title === 'RELEASE QUALITY ASSESSMENT'));
     assert.ok(!parsed.sections.some((row) => row.title === 'FINAL QA VERDICT'));
+  });
+
+  it('renders website intelligence before detailed results and does not treat planned modules as tested', () => {
+    const folder = tmpDir('intel');
+    const reportsRoot = tmpDir('intel-reports');
+    fs.mkdirSync(path.join(reportsRoot, 'intelligence'), { recursive: true });
+    fs.mkdirSync(path.join(reportsRoot, 'discovery'), { recursive: true });
+    fs.mkdirSync(path.join(reportsRoot, 'orchestrator'), { recursive: true });
+    fs.writeFileSync(
+      path.join(reportsRoot, 'intelligence', 'site-classification.json'),
+      JSON.stringify({
+        schema: 'website-classification/v1',
+        version: 1,
+        generatedAt: '2026-10-09T21:00:00.000Z',
+        seedUrl: 'https://example.test/',
+        method: 'deterministic-rules',
+        aiUsed: false,
+        aiStatus: 'NOT_TESTED',
+        primaryType: 'UNKNOWN',
+        secondaryTypes: [],
+        confidence: 0,
+        confidenceBand: 'none',
+        alternatives: [],
+        features: [
+          {
+            id: 'login-absent',
+            feature: 'login_form',
+            status: 'NOT_FOUND',
+            detail: 'No login form password=should-not-leak',
+            sources: [],
+          },
+        ],
+        uncertainty: ['Conservative baseline only'],
+        limitations: [],
+        completeness: 'PARTIAL',
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(reportsRoot, 'intelligence', 'execution-plan.json'),
+      JSON.stringify({
+        schema: 'qa-strategy-plan/v1',
+        version: 1,
+        generatedAt: '2026-10-09T21:00:00.000Z',
+        classification: {
+          primaryType: 'UNKNOWN',
+          secondaryTypes: [],
+          confidence: 0,
+          confidenceBand: 'none',
+          completeness: 'PARTIAL',
+        },
+        selected: [
+          {
+            id: 'functional-ui',
+            purpose: 'ui',
+            kind: 'baseline',
+            decision: 'SELECTED',
+            reason: 'Baseline',
+            evidenceRefs: ['classification:UNKNOWN'],
+            prerequisites: [],
+            npmScript: 'npm run test:ui',
+            stageKey: 'e2e',
+            riskLevel: 'low',
+            safety: 'read-only',
+            outputContract: 'out',
+            implemented: true,
+          },
+        ],
+        notApplicable: [
+          {
+            id: 'cart',
+            purpose: 'cart',
+            kind: 'conditional',
+            decision: 'NOT_APPLICABLE',
+            reason: 'No cart evidence',
+            evidenceRefs: ['cart-absent'],
+            prerequisites: [],
+            npmScript: null,
+            stageKey: null,
+            riskLevel: 'medium',
+            safety: 'read-only',
+            outputContract: 'none',
+            implemented: false,
+          },
+        ],
+        notTested: [],
+        blocked: [
+          {
+            id: 'performance-heavy',
+            purpose: 'heavy',
+            kind: 'conditional',
+            decision: 'BLOCKED',
+            reason: 'Heavy JMeter is not authorized',
+            evidenceRefs: ['classification:UNKNOWN'],
+            prerequisites: [],
+            npmScript: null,
+            stageKey: 'performance',
+            riskLevel: 'high',
+            safety: 'authorize-heavy',
+            outputContract: 'jmeter',
+            implemented: true,
+          },
+        ],
+        requiresConfiguration: [],
+        decisions: [
+          {
+            id: 'functional-ui',
+            purpose: 'ui',
+            kind: 'baseline',
+            decision: 'SELECTED',
+            reason: 'Baseline',
+            evidenceRefs: ['classification:UNKNOWN'],
+            prerequisites: [],
+            npmScript: 'npm run test:ui',
+            stageKey: 'e2e',
+            riskLevel: 'low',
+            safety: 'read-only',
+            outputContract: 'out',
+            implemented: true,
+          },
+          {
+            id: 'cart',
+            purpose: 'cart',
+            kind: 'conditional',
+            decision: 'NOT_APPLICABLE',
+            reason: 'No cart evidence',
+            evidenceRefs: ['cart-absent'],
+            prerequisites: [],
+            npmScript: null,
+            stageKey: null,
+            riskLevel: 'medium',
+            safety: 'read-only',
+            outputContract: 'none',
+            implemented: false,
+          },
+          {
+            id: 'performance-heavy',
+            purpose: 'heavy',
+            kind: 'conditional',
+            decision: 'BLOCKED',
+            reason: 'Heavy JMeter is not authorized',
+            evidenceRefs: ['classification:UNKNOWN'],
+            prerequisites: [],
+            npmScript: null,
+            stageKey: 'performance',
+            riskLevel: 'high',
+            safety: 'authorize-heavy',
+            outputContract: 'jmeter',
+            implemented: true,
+          },
+        ],
+        executionOrder: ['functional-ui'],
+        safetyRestrictions: [],
+        unresolvedUncertainties: [],
+        note: 'Decisions are not test results.',
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(reportsRoot, 'orchestrator', 'summary.json'),
+      JSON.stringify({
+        stages: [{ key: 'e2e', name: 'Playwright UI/E2E', status: 'NOT_EXECUTED', reason: 'not run in this fixture' }],
+      }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(reportsRoot, 'discovery', 'discovery.json'),
+      JSON.stringify({ seedUrl: 'https://example.test/', pages: [{ url: 'https://example.test/', title: 'Home' }] }),
+      'utf8'
+    );
+
+    const model = buildMasterReportModel({
+      identity: identity(folder),
+      folderPath: folder,
+      reportsRoot,
+    });
+    const intel = model.sections.find((row) => row.id === 'website-intelligence');
+    assert.equal(intel?.dataAvailable, true);
+    assert.equal(intel?.subsections?.length, 15);
+    assert.equal(intel?.subsections?.[0]?.title, 'Website Overview');
+    assert.equal(intel?.subsections?.[14]?.title, 'Final QA Verdict');
+    const results = intel?.subsections?.find((row) => row.id === 'module-results');
+    const executed = intel?.subsections?.find((row) => row.id === 'actual-executed-modules');
+    const resultRow = results?.tables[0]?.rows.find((row) => row[0] === 'functional-ui');
+    assert.deepEqual(resultRow?.slice(1), ['SELECTED', 'yes', 'no', 'NOT_TESTED', 'e2e']);
+    assert.equal(executed?.tables[0]?.rows.length, 0);
+    const html = generateMasterReportHtml(model);
+    assert.match(html, /WEBSITE CLASSIFICATION &amp; QA STRATEGY|WEBSITE CLASSIFICATION & QA STRATEGY/);
+    assert.match(html, /1\. Website Overview/);
+    assert.match(html, /15\. Final QA Verdict/);
+    assert.match(html, /Selected-in-plan is not a test result|SELECTED means planned/i);
+    assert.doesNotMatch(html, /should-not-leak/);
+    const selected = intel?.subsections?.find((row) => row.id === 'selected-qa-modules');
+    const skipped = intel?.subsections?.find((row) => row.id === 'skipped-modules');
+    const blocked = intel?.subsections?.find((row) => row.id === 'blocked-modules');
+    assert.equal(selected?.tables[0]?.caption, 'Selected QA modules (planned, not executed)');
+    assert.equal(skipped?.tables[0]?.caption, 'Skipped modules and reasons');
+    assert.equal(blocked?.tables[0]?.caption, 'Blocked modules and reasons');
+    assert.notEqual(selected?.tables[0]?.caption, selected?.tables[0]?.emptyReason);
+    assert.ok((selected?.tables[0]?.rows.length ?? 0) > 0);
   });
 });

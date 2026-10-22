@@ -65,6 +65,13 @@ export const POST_EXECUTION_STAGE_KEYS = [
   ...REPORTING_STAGE_KEYS,
 ] as const;
 
+/** Collect + post-execution — qa:all always runs these even after --fail-fast or execution FAIL. */
+export const PIPELINE_TAIL_STAGE_KEYS = ['collect', ...POST_EXECUTION_STAGE_KEYS] as const;
+
+export function isPipelineTailStageKey(key: string): boolean {
+  return (PIPELINE_TAIL_STAGE_KEYS as readonly string[]).includes(key);
+}
+
 export function contractKeysInOrder(stageKeys: string[]): { ok: boolean; violations: string[] } {
   const violations: string[] = [];
   let lastIndex = -1;

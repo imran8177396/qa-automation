@@ -1,7 +1,10 @@
 import { loadConfig } from './load-config';
 import { isLoopbackUrl, resolveWebsiteTarget } from '../orchestrator/resolve-url';
 import { readLastTargetUrl } from './last-target';
-import { normalizePlaywrightBaseUrl, NOT_AVAILABLE, originOf } from './suite-origin';
+import { normalizePlaywrightBaseUrl, originOf } from './suite-origin';
+import { DEMO_POM_SPEC_FILES, SAUCE_DEMO_HOST } from '../core/target-policy/catalog';
+import { hostOf } from '../core/target-policy/policy';
+import type { TargetProfile } from '../core/target-policy/types';
 import type { QaConfig } from '../types';
 
 export interface ResolvedUiTarget {
@@ -44,31 +47,46 @@ export function resolveUiTarget(
   };
 }
 
-export function isFixtureUiTarget(config?: QaConfig): boolean {
-  return resolveUiTarget(config).isLoopback;
-}
-
-/**
- * Sauce Demo origin used ONLY for example-spec applicability (Swag Labs /
- * data-test checks). Never a navigation or config fallback.
- */
-export const EXAMPLE_WEBSITE_ORIGIN = 'https://www.saucedemo.com';
-
-/**
- * True when the resolved website origin is the Sauce Demo example origin the
- * user actually targeted (CLI / env / last-target / explicit resolvedUrl).
- * Example-only Swag Labs / data-test specs must use this gate — they must not
- * assert against an arbitrary `--url` origin.
- */
-export function isExampleWebsiteTarget(
-  config: QaConfig = loadConfig(),
+export function isFixtureUiTarget(
+  config?: QaConfig,
   options?: { lastTargetUrl?: string | null; resolvedUrl?: string }
 ): boolean {
-  const resolved = options?.resolvedUrl ?? resolveUiTarget(config, options).url;
-  const current = originOf(resolved);
-  if (current === NOT_AVAILABLE) return false;
-  return current === EXAMPLE_WEBSITE_ORIGIN;
+  if (options?.resolvedUrl) return isLoopbackUrl(options.resolvedUrl);
+  return resolveUiTarget(config, options).isLoopback;
 }
 
-export const EXAMPLE_WEBSITE_NOT_APPLICABLE_REASON =
-  'NOT_APPLICABLE: Sauce Demo / Swag Labs example assertions apply only when the resolved website origin is the Sauce Demo example the user actually targeted. A different --url / QA_WEBSITE_URL / QA_PLAYWRIGHT_BASE_URL target is covered by discovery-driven and generic suites — not by inventing example locators.';
+/**
+ * Hand-written specs whose locators were written for one sample site.
+ * Product runs never include them — coverage for the current target comes from
+ * discovery-driven and generic suites against `resolveUiTarget()`.
+ */
+export const SITE_SPECIFIC_LOCATOR_SPEC_FILES = DEMO_POM_SPEC_FILES;
+
+/** Local fixture self-check. Not product coverage for a live origin. */
+export const FIXTURE_SELF_CHECK_SPEC_FILES = ['example.spec.ts'] as const;
+
+/**
+ * Playwright `testIgnore` globs so product suites execute only the resolved
+ * target (`--url` / env / last-target / urls.website). No second website is mixed in.
+ */
+export function playwrightProductSpecIgnore(
+  config?: QaConfig,
+  options?: { lastTargetUrl?: string | null; resolvedUrl?: string; profile?: TargetProfile }
+): string[] {
+  const resolved = options?.resolvedUrl ?? (config ? resolveUiTarget(config, options).url : '');
+  const profile = options?.profile ?? 'product';
+  const demoAllowed = profile === 'demo' && hostOf(resolved) === SAUCE_DEMO_HOST;
+  const ignore: string[] = [];
+  if (!demoAllowed) {
+    for (const file of SITE_SPECIFIC_LOCATOR_SPEC_FILES) ignore.push(`**/${file}`);
+  }
+  if (profile !== 'fixture') {
+    ignore.push('**/auth/session-lifecycle.spec.ts');
+  }
+  if (!isFixtureUiTarget(config, options)) {
+    for (const file of FIXTURE_SELF_CHECK_SPEC_FILES) {
+      ignore.push(`**/${file}`);
+    }
+  }
+  return ignore;
+}

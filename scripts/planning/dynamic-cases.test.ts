@@ -159,8 +159,20 @@ test('search and filter elements → six rows; no-results NOT_TESTED; action is 
   const plans = buildDynamicCasesForScreen({
     screenId: 'SCREEN-SF',
     elements: [
-      { elementId: 'UI-SEARCH', type: 'search-field', category: 'search', accessibleName: 'Search' },
-      { elementId: 'UI-FILTER', type: 'select', accessibleName: 'Filter by status' },
+      {
+        elementId: 'UI-SEARCH',
+        type: 'search-field',
+        category: 'search',
+        accessibleName: 'Search',
+        locator: '#default-search',
+        required: true,
+      },
+      {
+        elementId: 'UI-FILTER',
+        type: 'select',
+        accessibleName: 'Filter by status',
+        locator: '#status-filter',
+      },
     ],
   });
   assert.equal(plans.length, 6);
@@ -186,6 +198,13 @@ test('search and filter elements → six rows; no-results NOT_TESTED; action is 
     assert.match(row.expect?.note ?? '', /UI-FILTER/);
   }
   assert.equal(map['dynamic-search-only']?.expect?.fillValue, POSITIVE_FIXTURES.textValid);
+  assert.equal(map['dynamic-search-only']?.expect?.locator, '#default-search');
+  assert.equal(map['dynamic-clear-search']?.kind, 'empty-input');
+  assert.equal(map['dynamic-clear-search']?.expect?.fillValue, '');
+  assert.equal(map['dynamic-clear-search']?.expect?.locator, '#default-search');
+  assert.equal(map['dynamic-clear-search']?.expect?.required, true);
+  assert.equal(map['dynamic-filter-only']?.expect?.locator, '#status-filter');
+  assert.equal(map['dynamic-filter-only']?.expect?.control, 'select');
   assertNoPass(plans);
   assertNoDemoHosts(plans);
 });
@@ -194,7 +213,13 @@ test('search only → no dynamic-filter-only', () => {
   const plans = buildDynamicCasesForScreen({
     screenId: 'SCREEN-S',
     elements: [
-      { elementId: 'UI-SEARCH', type: 'search-field', category: 'search', accessibleName: 'Search' },
+      {
+        elementId: 'UI-SEARCH',
+        type: 'search-field',
+        category: 'search',
+        accessibleName: 'Search',
+        locator: '#default-search',
+      },
     ],
   });
   assert.equal(
@@ -212,7 +237,7 @@ test('search only → no dynamic-filter-only', () => {
 test('filter only → filter-only and clear-filter; no search rows', () => {
   const plans = buildDynamicCasesForScreen({
     screenId: 'SCREEN-F',
-    elements: [{ elementId: 'UI-FILTER', accessibleName: 'Filter' }],
+    elements: [{ elementId: 'UI-FILTER', accessibleName: 'Filter', locator: '#status-filter' }],
   });
   const ids = plans.map((p) => p.subcaseId);
   assert.deepEqual(ids, ['dynamic-filter-only', 'dynamic-clear-filter']);
@@ -234,7 +259,13 @@ test('pagination detected by accessible name pager', () => {
 
 test('search element named Filter is not double-counted as filter', () => {
   const elements: DynamicElementInput[] = [
-    { elementId: 'UI-SF', type: 'search-field', category: 'search', accessibleName: 'Filter search' },
+    {
+      elementId: 'UI-SF',
+      type: 'search-field',
+      category: 'search',
+      accessibleName: 'Filter search',
+      locator: '#filter-search',
+    },
   ];
   const plans = buildDynamicCasesForScreen({ screenId: 'SCREEN-X', elements });
   assert.equal(
@@ -242,6 +273,45 @@ test('search element named Filter is not double-counted as filter', () => {
     false
   );
   assert.ok(plans.some((p) => p.subcaseId === 'dynamic-search-only'));
+});
+
+test('search without a locator is not planned as a runnable fill', () => {
+  const plans = buildDynamicCasesForScreen({
+    screenId: 'SCREEN-S',
+    elements: [
+      { elementId: 'UI-SEARCH', type: 'search-field', category: 'search', accessibleName: 'Search' },
+    ],
+  });
+  const clear = plans.find((p) => p.subcaseId === 'dynamic-clear-search');
+  assert.equal(clear?.status, 'REQUIRES_CONFIGURATION');
+  assert.equal(clear?.action, 'none');
+  assert.equal(clear?.expect, undefined);
+  assert.match(clear?.reason ?? '', /no stable locator/i);
+  assert.equal(
+    plans.find((p) => p.subcaseId === 'dynamic-search-only')?.status,
+    'REQUIRES_CONFIGURATION'
+  );
+});
+
+test('hidden search keeps the locator-gate reason instead of being planned', () => {
+  const plans = buildDynamicCasesForScreen({
+    screenId: 'SCREEN-S',
+    elements: [
+      {
+        elementId: 'UI-SEARCH',
+        type: 'search-field',
+        category: 'search',
+        accessibleName: 'Search',
+        unrunnableStatus: 'NOT_TESTED',
+        unrunnableReason:
+          'NOT_TESTED: not visible in the default desktop viewport at discovery time — likely responsive/conditional UI',
+      },
+    ],
+  });
+  const clear = plans.find((p) => p.subcaseId === 'dynamic-clear-search');
+  assert.equal(clear?.status, 'NOT_TESTED');
+  assert.match(clear?.reason ?? '', /not visible/i);
+  assert.equal(clear?.expect?.locator, undefined);
 });
 
 test('inventory wiring: file upload defers to field-file rows; plain button adds no dynamic', () => {
@@ -342,4 +412,28 @@ test('inventory wiring: file upload defers to field-file rows; plain button adds
     buttonOnly.filter((c) => c.scenarioKind === 'dynamic').length,
     0
   );
+
+  const withSearch = buildScenarioInventory(
+    pageMap([page('/form.html')]),
+    ui([
+      element({
+        elementId: 'UI-SEARCH',
+        elementType: 'search',
+        elementKind: 'search-field',
+        inputType: 'search',
+        locator: '#default-search',
+        accessibleName: 'Search',
+        required: true,
+      }),
+    ]),
+    resolveSafetyConfig()
+  );
+  const clearSearch = withSearch.find(
+    (c) => c.scenarioKind === 'dynamic' && c.id.endsWith('dynamic-clear-search')
+  );
+  assert.equal(clearSearch?.status, 'PLANNED');
+  assert.equal(clearSearch?.kind, 'empty-input');
+  assert.equal(clearSearch?.expect?.locator, '#default-search');
+  assert.equal(clearSearch?.expect?.fillValue, '');
+  assert.equal(clearSearch?.expect?.required, true);
 });

@@ -12,6 +12,8 @@
 
 export const UI_EXECUTION_PASS_RATE_SCOPE = 'uiExecutionPassRate';
 export const ASSERTION_PASS_RATE_SCOPE = 'assertionPassRate';
+/** PASSED ÷ (PASSED + FAILED_PRODUCT) from the canonical result model. */
+export const PRODUCT_PASS_RATE_SCOPE = 'productPassRate';
 
 export interface LabelledPassRate {
   scope: string;
@@ -83,6 +85,18 @@ export function assertionPassRate(input: { passed: number; executed: number }): 
     numerator: requireNonNegativeFinite('passed', input.passed),
     denominator: requireNonNegativeFinite('executed', input.executed),
     excludesSkipped: false,
+  });
+}
+
+/** Canonical product pass rate: PASSED ÷ (PASSED + FAILED_PRODUCT). */
+export function productPassRate(input: { passed: number; failedProduct: number }): LabelledPassRate {
+  const passed = requireNonNegativeFinite('passed', input.passed);
+  const failedProduct = requireNonNegativeFinite('failedProduct', input.failedProduct);
+  return labelledPassRate({
+    scope: PRODUCT_PASS_RATE_SCOPE,
+    numerator: passed,
+    denominator: passed + failedProduct,
+    excludesSkipped: true,
   });
 }
 

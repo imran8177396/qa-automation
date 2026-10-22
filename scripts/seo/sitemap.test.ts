@@ -23,7 +23,7 @@ test('looksLikeSitemapXml() accepts urlset and rejects HTML', () => {
   assert.equal(looksLikeSitemapXml('<!DOCTYPE html><html><title>Swag Labs</title></html>', 'text/html'), false);
 });
 
-test('classifySitemapXml() FAILs 404 and HTML fallback', () => {
+test('classifySitemapXml() does not require a well-known sitemap and FAILs an advertised 404', () => {
   const missing = classifySitemapXml({
     url: 'https://www.saucedemo.com/sitemap.xml',
     origin: 'https://www.saucedemo.com',
@@ -31,7 +31,8 @@ test('classifySitemapXml() FAILs 404 and HTML fallback', () => {
     nextId,
     source: 'well-known',
   });
-  assert.equal(missing.status, 'FAIL');
+  assert.equal(missing.status, 'NOT_APPLICABLE');
+  assert.notEqual(missing.status, 'FAIL');
 
   const html = classifySitemapXml({
     url: 'https://www.saucedemo.com/sitemap.xml',
@@ -40,7 +41,16 @@ test('classifySitemapXml() FAILs 404 and HTML fallback', () => {
     nextId,
     source: 'well-known',
   });
-  assert.equal(html.status, 'FAIL');
+  assert.equal(html.status, 'NOT_APPLICABLE');
+
+  const advertised = classifySitemapXml({
+    url: 'https://www.saucedemo.com/sitemap.xml',
+    origin: 'https://www.saucedemo.com',
+    probe: probe({ status: 404, ok: false, body: '' }),
+    nextId,
+    source: 'robots',
+  });
+  assert.equal(advertised.status, 'FAIL');
 });
 
 test('classifySitemapXml() PASSes a urlset', () => {

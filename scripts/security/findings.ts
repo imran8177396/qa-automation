@@ -82,6 +82,9 @@ export function renderFindingsMarkdown(summary: SecuritySummary): string {
     ...summary.limitations.map((line) => `- ${line}`),
     '',
     `Target: ${summary.target ?? 'NOT_AVAILABLE'}`,
+    summary.zap
+      ? `ZAP: ${summary.zap.scanner} status=${summary.zap.status} profile=${summary.zap.profile} alerts=${summary.zap.alertCount} raw=${summary.zap.rawReport ?? 'none'}`
+      : 'ZAP: disabled',
     `Suite result: ${summary.passed ? 'PASS' : 'FAIL'}`,
     `Pages analyzed: ${summary.pagesAnalyzed}`,
     `Origins analyzed: ${summary.originsAnalyzed}`,

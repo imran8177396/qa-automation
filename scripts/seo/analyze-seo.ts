@@ -1,5 +1,6 @@
 import type { DiscoveredPage, DiscoveryResult } from '../discovery/types';
 import type { SeoFinding, SeoFindingStatus, SeoSeverity } from './types';
+import { applyKnowledgePolicyToFinding } from './knowledge-policy';
 import { isLoopbackHost } from '../orchestrator/resolve-url';
 import { isAutoindexTitle } from '../security/autoindex';
 import { emptyHeadings, skippedHeadingLevels } from './heading-structure';
@@ -75,7 +76,16 @@ export function analyzeSeo(discovery: DiscoveryResult): SeoFinding[] {
 
     if (page.h1s.length === 0) {
       findings.push(
-        problem(nextId, 'missing-h1', 'high', 'FAIL', page.url, 'Page has no <h1>.', 'at least one h1', '0')
+        problem(
+          nextId,
+          'missing-h1',
+          'low',
+          'WARNING',
+          page.url,
+          'Page has no <h1>. Exactly one H1 is not required; this is an observation, not a hard defect.',
+          'heading structure observed; a single H1 is not mandatory',
+          '0'
+        )
       );
     } else if (page.h1s.length > 1) {
       findings.push(
@@ -85,8 +95,8 @@ export function analyzeSeo(discovery: DiscoveryResult): SeoFinding[] {
           'low',
           'WARNING',
           page.url,
-          `Page has ${page.h1s.length} <h1> elements — search engines expect at most one.`,
-          'at most one h1',
+          `Page has ${page.h1s.length} <h1> elements. Exactly one H1 is not required.`,
+          'H1 count observed without requiring exactly one',
           String(page.h1s.length)
         )
       );
@@ -176,12 +186,12 @@ export function analyzeSeo(discovery: DiscoveryResult): SeoFinding[] {
         problem(
           nextId,
           'images-missing-alt',
-          'medium',
-          'FAIL',
+          'low',
+          'WARNING',
           page.url,
-          `${page.imagesWithoutAlt} of ${page.totalImages} image(s) have no alt attribute.`,
-          'alt on every img',
-          `${page.imagesWithoutAlt} missing`
+          `${page.imagesWithoutAlt} of ${page.totalImages} image(s) have an empty or missing alt. Empty alt on decorative images is not a failure; discovery counts cannot separate decorative images from content images.`,
+          'content images have alt text; decorative images may use empty alt',
+          `${page.imagesWithoutAlt} empty or missing`
         )
       );
     }
@@ -191,11 +201,11 @@ export function analyzeSeo(discovery: DiscoveryResult): SeoFinding[] {
         problem(
           nextId,
           'missing-open-graph',
-          'low',
-          'FAIL',
+          'info',
+          'NOTE',
           page.url,
-          'Page has no Open Graph title or description (affects link-preview quality on social/chat).',
-          'og:title or og:description',
+          'Page has no Open Graph title or description. This is an observation, not an automatic critical failure.',
+          'og:title or og:description when social previews are in scope',
           '(absent)'
         )
       );
@@ -213,7 +223,7 @@ export function analyzeSeo(discovery: DiscoveryResult): SeoFinding[] {
     )
   );
 
-  return findings;
+  return findings.map(applyKnowledgePolicyToFinding);
 }
 
 function findDuplicates(

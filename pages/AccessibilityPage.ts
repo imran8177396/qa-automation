@@ -361,7 +361,7 @@ export class AccessibilityPage extends BasePage {
       this.recordNotApplicable(
         'image',
         plannedNotApplicableReason('image') ??
-          'No <img> observed (Sauce Demo bot is a CSS background, not an image element).'
+          'No <img> element was observed on this page.'
       );
     }
   }
@@ -372,7 +372,7 @@ export class AccessibilityPage extends BasePage {
       this.recordNotApplicable(
         'image-alt',
         plannedNotApplicableReason('image') ??
-          'No <img> observed (Sauce Demo bot is a CSS background, not an image element).'
+          'No <img> element was observed on this page.'
       );
       return;
     }

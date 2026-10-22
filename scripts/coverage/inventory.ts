@@ -248,7 +248,7 @@ export function buildInventory(discovery: DiscoveryBundle, config: QaConfig): In
       applicableScenarios: noted(
         'ui-api-correlation',
         'not-implemented',
-        'NOT_APPLICABLE / UNCOVERED: no discovered XHR and no documented UI↔API pair. JSONPlaceholder is not forced into Sauce Demo UI. Combined workflows stay separate from test:e2e and test:api.'
+        'NOT_APPLICABLE / UNCOVERED: no discovered XHR and no documented UI↔API pair. A documented API is not forced into the website UI. Combined workflows stay separate from test:e2e and test:api.'
       ),
     });
   }

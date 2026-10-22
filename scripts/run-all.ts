@@ -4,7 +4,7 @@ import { loadConfig } from './lib/load-config';
 import { PATHS } from './lib/paths';
 import { logError, logStep, logSuccess, logWarn } from './lib/logger';
 import { resolveDiscoveryConfig } from './core/scope';
-import { DEFAULT_FIXTURE_PORT, ensureFixtureChildProcess } from './testing/serve-fixture-site';
+import { ensureLoopbackFixtureForUrl } from './lib/ensure-loopback-fixture';
 import { collectResults, writeOrchestratorArtifacts } from './orchestrator/collect';
 import { executionGate, isExecutionStage } from './orchestrator/ordering';
 import {
@@ -16,7 +16,11 @@ import {
 import { persistCliWebsiteUrl, readLastTargetUrl, websiteTargetEnv } from './lib/last-target';
 import { runChildStage, runChildStageAsync, skippedResult } from './orchestrator/spawn-stage';
 import { buildStages } from './orchestrator/stages';
-import { POST_EXECUTION_STAGE_KEYS, REPORTING_STAGE_KEYS } from './orchestrator/contract-flow';
+import {
+  isPipelineTailStageKey,
+  PIPELINE_TAIL_STAGE_KEYS,
+  REPORTING_STAGE_KEYS,
+} from './orchestrator/contract-flow';
 import { collectSuiteRollup } from './orchestrator/suite-rollup';
 import {
   applyQualityGateToRollup,
@@ -45,12 +49,26 @@ import {
   type ExecutionIdentity,
 } from './lib/qa-report/execution-archive';
 import { generateMasterQaReport } from './reporting/generate-master-report';
+import { writePdfBesideHtml } from './reporting/write-report-pdf';
 import { writeReconciledOrchestratorSummary } from './orchestrator/reconcile-orchestrator-summary';
 import { applyQaRuntimeEnv } from './lib/runtime-env';
 import { ensurePlaywrightBrowsersInstalled } from './lib/ensure-playwright-browsers';
+import { BROWSER_LAUNCH_PROBE_ENV, probeBrowserLaunches, writeBrowserLaunchProbe } from './lib/browser-launch-probe';
+import { playwrightBrowsersToInstall } from './lib/playwright-browsers';
 import { fastRetestRecordReason, isFastMode, syncFastModeEnv } from './orchestrator/fast-mode';
 import { notExecutedSummary } from './retest/build';
 import { writeRetestArtifacts } from './retest/report';
+import {
+  applyAuthenticationOrchestrationToEnv,
+  formatAuthenticationOrchestrationBanner,
+  readAuthenticationOrchestration,
+} from './orchestrator/authentication-integration';
+import { credentialsFromEnv } from './auth/credential-resolver';
+import { formatQaAllCommandContract, formatQaAllIntelligenceBriefing } from './intelligence/command-briefing';
+import { discardLeftoverExecutionPlan } from './intelligence/orchestrator-bridge';
+import { readJsonIfExists } from './discovery/write-json';
+import type { QaStrategyPlan } from './intelligence/plan-execution-types';
+import type { SiteClassification } from './intelligence/site-classification-types';
 
 function buildContext(url: string, failFast: boolean, extraArgs: string[]): OrchestratorContext {
   const config = loadConfig();
@@ -69,6 +87,8 @@ function buildContext(url: string, failFast: boolean, extraArgs: string[]): Orch
     securityEnabled: config.security?.enabled !== false,
     seoEnabled: config.seo?.enabled !== false,
     contentEnabled: config.content?.enabled !== false,
+    consoleNetworkEnabled: config.consoleNetwork?.enabled !== false,
+    intelligenceEnabled: config.intelligence?.enabled !== false,
     failureAnalysisEnabled: config.failureAnalysis?.enabled !== false,
     retestEnabled: config.retest?.enabled !== false,
     reportEnabled: config.report?.enabled !== false,
@@ -83,8 +103,15 @@ function stageEnv(url: string, identity?: ExecutionIdentity): NodeJS.ProcessEnv 
 }
 
 function discoveryArgs(url: string, extraArgs: string[]): string[] {
-  const normalized = url.endsWith('/') ? url : `${url}/`;
   const passthrough = extraArgs.filter((arg) => arg.startsWith('--max-pages'));
+  try {
+    const parsed = new URL(url);
+    const hasExplicitPath = parsed.pathname && parsed.pathname !== '/';
+    if (hasExplicitPath) return [url, ...passthrough];
+  } catch {
+    /* fall through */
+  }
+  const normalized = url.endsWith('/') ? url : `${url}/`;
   return [normalized, ...passthrough];
 }
 
@@ -128,6 +155,26 @@ function failsFast(status: StageResult['status']): boolean {
   return status === 'FAIL' || status === 'INVALID' || status === 'PARTIAL';
 }
 
+function safeSkipReason(stage: StageDefinition, ctx: OrchestratorContext): string | null {
+  try {
+    return stage.skip?.(ctx) ?? null;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logWarn(`Stage ${stage.key} skip() threw (${message}); treating as runnable. Missing plan → run.`);
+    return null;
+  }
+}
+
+function discardPlanIfIntelligenceDidNotComplete(result: StageResult): void {
+  if (result.key !== 'intelligence') return;
+  if (result.status === 'PASS' || result.status === 'RECORDED') return;
+  if (discardLeftoverExecutionPlan()) {
+    logWarn(
+      'Leftover execution-plan.json discarded because intelligence did not complete in this run. Missing plan → execute stages stay compatible (not silently skipped).'
+    );
+  }
+}
+
 /**
  * `--fast` does not re-run failures. Original reports/failures/ files are not opened or rewritten.
  */
@@ -153,8 +200,22 @@ function recordFastRetestNotTested(input: {
   });
 }
 
-/** Allure, Playwright HTML index, then final markdown/JSON — always after earlier stages. */
-function ensureReportingStages(input: {
+function shouldRunPipelineTailStage(results: StageResult[], key: string): boolean {
+  const row = results.find((r) => r.key === key);
+  if (!row) return true;
+  if (key === 'report' && (row.status === 'FAIL' || row.status === 'PARTIAL' || row.status === 'INVALID')) {
+    return true;
+  }
+  return false;
+}
+
+function dropPipelineTailStageResult(results: StageResult[], key: string): void {
+  const index = results.findIndex((r) => r.key === key);
+  if (index >= 0) results.splice(index, 1);
+}
+
+/** Collect, coverage, analyze, retest, Allure, Playwright HTML, final summary — never omitted. */
+function ensurePipelineTailStages(input: {
   stages: StageDefinition[];
   results: StageResult[];
   ctx: OrchestratorContext;
@@ -164,12 +225,26 @@ function ensureReportingStages(input: {
   effectiveUrl: string;
   failFast: boolean;
 }): void {
-  for (const key of POST_EXECUTION_STAGE_KEYS) {
-    if (input.results.some((row) => row.key === key)) continue;
+  for (const key of PIPELINE_TAIL_STAGE_KEYS) {
+    if (!shouldRunPipelineTailStage(input.results, key)) continue;
+    if (input.results.some((row) => row.key === key)) {
+      dropPipelineTailStageResult(input.results, key);
+    }
+
     const stage = input.stages.find((row) => row.key === key);
     if (!stage) continue;
 
-    const skipReason = stage.skip?.(input.ctx) ?? null;
+    if (stage.key === 'collect') {
+      input.results.push(collectStageResult(stage));
+      writeOrchestratorArtifacts({
+        url: input.effectiveUrl,
+        failFast: input.failFast,
+        results: input.results,
+      });
+      continue;
+    }
+
+    const skipReason = safeSkipReason(stage, input.ctx);
     if (stage.key === 'retest' && isFastMode()) {
       recordFastRetestNotTested({
         stage,
@@ -189,7 +264,7 @@ function ensureReportingStages(input: {
       continue;
     }
 
-    logStep(`${stage.name} (always runs after execution — coverage / analyze / retest / reports)`);
+    logStep(`${stage.name} (pipeline tail — always runs through final report)`);
     const result = runChildStage(stage, childArgs(stage, input.passthroughArgs, input.extraArgs, input.effectiveUrl), {
       env: childEnv(stage, input.env),
     });
@@ -235,6 +310,14 @@ async function main(): Promise<void> {
   logStep('Universal QA flow (31 conceptual steps → existing stages)');
   console.log(formatUniversalQaFlowHeader());
   console.log(
+    'Discovery lifecycle: PUBLIC DISCOVERY → AUTH DETECTION → AUTHENTICATION (if required) → LOGIN VERIFICATION → ' +
+      'AUTHENTICATED DISCOVERY → MERGE INVENTORIES — then CLASSIFY/PLAN/GENERATE/EXECUTE/ANALYZE/RETEST/COVERAGE/REPORT/QUALITY GATE.'
+  );
+  console.log(formatQaAllCommandContract());
+  console.log(
+    'Website intelligence writes execution-plan.json from the merged inventory. If authentication added OBSERVED capabilities, the plan is regenerated before execute stages. Unselected stages are BLOCKED / NOT_EXECUTED with a reason — not silent skips.'
+  );
+  console.log(
     'Existing child stages still run (including dependencies, content, workflows, collect, and selected opt-in engines). ' +
       'UI performance and JMeter smoke share one liveness command (no --authorize-heavy).'
   );
@@ -259,6 +342,17 @@ async function main(): Promise<void> {
   persistExecutionIdentityToOrchestrator(identity);
   applyExecutionIdentityEnv(identity);
 
+  logStep('Browser launch probe (once per browser, before tests)');
+  const launchProbe = await probeBrowserLaunches({
+    browsers: playwrightBrowsersToInstall(process.env),
+    executionId: identity.executionId,
+  });
+  process.env[BROWSER_LAUNCH_PROBE_ENV] = writeBrowserLaunchProbe(launchProbe);
+  for (const row of launchProbe.browsers) {
+    if (row.status === 'PASS') logSuccess(`${row.browser} launched (${row.version ?? 'version unknown'}, ${row.durationMs}ms)`);
+    else logWarn(`${row.browser} failed to launch — its tests will be NOT_RUN: ${row.reason}`);
+  }
+
   await runSync();
 
   const url = resolveOrchestratorUrl({
@@ -275,15 +369,13 @@ async function main(): Promise<void> {
   let effectiveUrl = url;
 
   if (isLoopbackUrl(url)) {
-    const port = Number(new URL(url).port || DEFAULT_FIXTURE_PORT);
-    const fixture = await ensureFixtureChildProcess(port);
-    if (fixture) {
-      fixtureClose = fixture.close;
-      effectiveUrl = `${fixture.url}/`;
-      logSuccess(`Fixture site running at ${fixture.url}`);
-    } else {
-      logWarn(`Fixture port ${port} already in use — assuming server is running`);
-      effectiveUrl = url.endsWith('/') ? url : `${url}/`;
+    const fixture = await ensureLoopbackFixtureForUrl(url, { persist: false });
+    fixtureClose = fixture.close;
+    effectiveUrl = fixture.effectiveUrl;
+    if (!fixture.started && !fixture.close) {
+      logWarn(
+        `Fixture port ${new URL(fixture.effectiveUrl).port || '4173'} already in use — reusing responding site`
+      );
     }
   }
 
@@ -295,9 +387,15 @@ async function main(): Promise<void> {
   const stages = buildStages({ tests: config.tests });
   const results: StageResult[] = [];
   const env = stageEnv(effectiveUrl, identity);
+  const envCreds = credentialsFromEnv(env);
+  if (envCreds) {
+    env.QA_USERNAME = envCreds.username;
+    env.QA_PASSWORD = envCreds.password;
+  }
   const passthroughArgs = extraArgs.filter(
     (arg) =>
       arg !== '--' &&
+      arg !== '--url' &&
       !arg.startsWith('--url=') &&
       !arg.startsWith('--max-pages') &&
       arg !== '--fail-fast' &&
@@ -305,10 +403,25 @@ async function main(): Promise<void> {
   );
 
   let stageIndex = 0;
-  stageLoop: while (stageIndex < stages.length) {
+  let haltExecutionAfterFailFast = false;
+  try {
+    while (stageIndex < stages.length) {
     const stage = stages[stageIndex];
 
-    const skipReason = stage.skip?.(ctx) ?? null;
+    if (
+      haltExecutionAfterFailFast &&
+      isExecutionStage(stage.key) &&
+      !isPipelineTailStageKey(stage.key)
+    ) {
+      results.push(
+        skippedResult(stage, '--fail-fast halted remaining execution stages; pipeline tail still runs')
+      );
+      writeOrchestratorArtifacts({ url: effectiveUrl, failFast, results });
+      stageIndex += 1;
+      continue;
+    }
+
+    const skipReason = safeSkipReason(stage, ctx);
     if (stage.key === 'retest' && isFastMode()) {
       recordFastRetestNotTested({ stage, results, url: effectiveUrl, failFast });
       stageIndex += 1;
@@ -350,7 +463,7 @@ async function main(): Promise<void> {
 
       const runnable: StageDefinition[] = [];
       for (const groupStage of groupStages) {
-        const groupSkipReason = groupStage.skip?.(ctx) ?? null;
+        const groupSkipReason = safeSkipReason(groupStage, ctx);
         if (groupSkipReason) {
           results.push(skippedResult(groupStage, groupSkipReason));
           continue;
@@ -381,9 +494,10 @@ async function main(): Promise<void> {
         if (failFast) {
           const failed = batchResults.find((result) => failsFast(result.status));
           if (failed) {
-            logError(`--fail-fast set; stopping execution after ${failed.name}`);
-            stageIndex = groupEnd === -1 ? stages.length : groupEnd;
-            break stageLoop;
+            logError(
+              `--fail-fast set; halting remaining execution stages after ${failed.name} — collect, coverage, and reports still run`
+            );
+            haltExecutionAfterFailFast = true;
           }
         }
       }
@@ -397,26 +511,48 @@ async function main(): Promise<void> {
     });
     results.push(result);
     writeOrchestratorArtifacts({ url: effectiveUrl, failFast, results });
+    discardPlanIfIntelligenceDidNotComplete(result);
+
+    if (stage.key === 'discovery' && result.status !== 'NOT_EXECUTED') {
+      const authRecord = readAuthenticationOrchestration();
+      if (authRecord) {
+        applyAuthenticationOrchestrationToEnv(authRecord, env);
+        logStep('Authentication orchestration (qa:all integration)');
+        console.log(formatAuthenticationOrchestrationBanner(authRecord));
+      }
+    }
 
     const isReporting = (REPORTING_STAGE_KEYS as readonly string[]).includes(stage.key);
-    if (failFast && failsFast(result.status) && !isReporting) {
-      logError(`--fail-fast set; stopping execution after ${stage.name}`);
-      break;
+    const isTail = isPipelineTailStageKey(stage.key);
+    if (failFast && failsFast(result.status) && !isReporting && !isTail) {
+      logError(
+        `--fail-fast set; halting remaining execution stages after ${stage.name} — collect, coverage, and reports still run`
+      );
+      haltExecutionAfterFailFast = true;
     }
 
     stageIndex += 1;
   }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logError(`Orchestrator loop error: ${message}. Pipeline tail (through final report) still runs.`);
+  }
 
-  ensureReportingStages({
-    stages,
-    results,
-    ctx,
-    passthroughArgs,
-    extraArgs,
-    env,
-    effectiveUrl,
-    failFast,
-  });
+  try {
+    ensurePipelineTailStages({
+      stages,
+      results,
+      ctx,
+      passthroughArgs,
+      extraArgs,
+      env,
+      effectiveUrl,
+      failFast,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logError(`Pipeline tail could not finish: ${message}. Orchestrator summary and quality gate still print.`);
+  }
 
   const summary = collectResults({
     url: effectiveUrl,
@@ -432,33 +568,60 @@ async function main(): Promise<void> {
   });
   const rollup = applyQualityGateToRollup(collectSuiteRollup(results), qualityGate);
 
-  if (fixtureClose) {
-    await fixtureClose();
+  let historyFolder = identity.folderPath;
+  try {
+    const archived = archiveToHistory({
+      identity,
+      endedAt: new Date(),
+      overallStatus: qualityGate.status,
+    });
+    historyFolder = archived.folderPath;
+    logSuccess(`History folder: ${archived.folderPath}`);
+    logSuccess(`Execution metadata: ${archived.metadataPath}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logError(`History archive failed: ${message}. MASTER-QA-REPORT still uses the current-run folder.`);
   }
 
-  const archived = archiveToHistory({
-    identity,
-    endedAt: new Date(),
-    overallStatus: qualityGate.status,
-  });
-  logSuccess(`History folder: ${archived.folderPath}`);
-  logSuccess(`Execution metadata: ${archived.metadataPath}`);
-
   logStep('MASTER-QA-REPORT');
-  const master = generateMasterQaReport({
-    identity,
-    folderPath: archived.folderPath,
-  });
-  logSuccess(`MASTER-QA-REPORT.html: ${master.htmlPath}`);
-  logSuccess(`MASTER-QA-REPORT.json: ${master.jsonPath}`);
+  try {
+    const master = generateMasterQaReport({
+      identity,
+      folderPath: historyFolder,
+    });
+    logSuccess(`MASTER-QA-REPORT.html: ${master.htmlPath}`);
+    logSuccess(`MASTER-QA-REPORT.json: ${master.jsonPath}`);
+    await writePdfBesideHtml(master.htmlPath);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logError(`MASTER-QA-REPORT was not written: ${message}. Quality gate and stage summary still print.`);
+  }
 
-  // Refresh reconciled view from the just-completed 26-stage summary (never overwrite summary.json).
-  const reconciled = writeReconciledOrchestratorSummary({ expectedStages: stages });
-  logSuccess(
-    `Reconciled orchestrator summary: ${PATHS.orchestratorReconciledSummary} (${reconciled.stages.length}/${reconciled.staleness.expectedStageCount} stages)`
-  );
-  if (reconciled.staleness.partial || reconciled.staleness.stale) {
-    logWarn(reconciled.staleness.note);
+  try {
+    const reconciled = writeReconciledOrchestratorSummary({ expectedStages: stages });
+    logSuccess(
+      `Reconciled orchestrator summary: ${PATHS.orchestratorReconciledSummary} (${reconciled.stages.length}/${reconciled.staleness.expectedStageCount} stages)`
+    );
+    if (reconciled.staleness.partial || reconciled.staleness.stale) {
+      logWarn(reconciled.staleness.note);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logWarn(`Reconciled orchestrator summary was not written: ${message}`);
+  }
+
+  logStep('Website intelligence (type → applicable modules → not tested)');
+  try {
+    console.log(
+      formatQaAllIntelligenceBriefing({
+        classification: readJsonIfExists<SiteClassification>(PATHS.siteClassificationFile),
+        plan: readJsonIfExists<QaStrategyPlan>(PATHS.executionPlanFile),
+        stages: results,
+      })
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logWarn(`Intelligence briefing was not printed: ${message}. Classification was not invented.`);
   }
 
   logStep('Quality gate');
@@ -485,10 +648,15 @@ async function main(): Promise<void> {
   logSuccess(`Quality gate: ${PATHS.orchestratorQualityGate}`);
   console.log(rollup.banner);
 
+  if (fixtureClose) {
+    await fixtureClose();
+  }
+
   process.exit(summary.exitCode);
 }
 
-main().catch((error: unknown) => {
+main().catch(async (error: unknown) => {
   console.error(error);
+  logError('qa:all exited before normal completion — check reports/summary/ and reports/history/ for partial artifacts.');
   process.exit(1);
 });

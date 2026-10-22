@@ -6,6 +6,7 @@ import type {
   OwnerFailureClass,
 } from './types';
 import { OWNER_FAILURE_CLASSES } from './types';
+import { classifyExecutionFailure, stripTeardownAppendix } from './execution-category';
 
 const APPLICATION_SOURCES = new Set([
   'security',
@@ -86,7 +87,12 @@ export function classifyOwner(
   evidence: FailureEvidence,
   mechanism: FailureClass
 ): OwnerClassification {
-  const text = combinedText(evidence);
+  const text = stripTeardownAppendix(combinedText(evidence));
+  const execution = classifyExecutionFailure({
+    errorMessage: evidence.errorMessage,
+    stackTrace: evidence.stackTrace,
+    durationMs: typeof evidence.durationMs === 'number' ? evidence.durationMs : null,
+  });
   const source = evidence.source.toLowerCase();
 
   if (!hasUsableText(evidence) && mechanism === 'UNKNOWN') {
@@ -138,12 +144,23 @@ export function classifyOwner(
     };
   }
 
-  if (BROWSER_TEXT.test(text)) {
+  if (execution.category === 'BROWSER_LIFECYCLE' || (BROWSER_TEXT.test(text) && execution.category !== 'TIMEOUT' && execution.category !== 'ASSERTION_MISMATCH' && execution.category !== 'PRODUCT_BEHAVIOR')) {
     return {
       ownerClassification: 'BROWSER',
       ownerRuleFired: 'ERROR_TEXT_BROWSER',
       ownerRationale:
-        'Browser-engine teardown, crash, or Browser logs were captured (not converted to PASS).',
+        execution.category === 'BROWSER_LIFECYCLE'
+          ? `Browser lifecycle failure at ${execution.timeoutOperation ?? 'context'}. Not a product defect.`
+          : 'Browser-engine teardown, crash, or Browser logs were captured (not converted to PASS).',
+      confidence: 'high',
+    };
+  }
+
+  if (execution.category === 'TIMEOUT') {
+    return {
+      ownerClassification: execution.timeoutOperation === 'locator' || execution.timeoutOperation === 'expect.locator' ? 'AUTOMATION' : 'ENVIRONMENT',
+      ownerRuleFired: execution.timeoutOperation === 'locator' ? 'MECHANISM_AUTOMATION' : 'MECHANISM_ENVIRONMENT',
+      ownerRationale: `Timeout in ${execution.timeoutOperation ?? 'an unnamed step'}. Not classified as an application defect.`,
       confidence: 'high',
     };
   }

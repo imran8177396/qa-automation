@@ -59,8 +59,8 @@ export class VisualPage extends BasePage {
   }
 
   /**
-   * Visible brand text on the Sauce Demo example login screen.
-   * Specs must gate with `isExampleWebsiteTarget()` — never assert this on an arbitrary URL.
+   * Visible brand text used only by fixture / discovered locators on the
+   * resolved target. Never a second-website fallback.
    */
   get brand(): Locator {
     return this.page.getByText('Swag Labs', { exact: true });

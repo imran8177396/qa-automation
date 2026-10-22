@@ -87,8 +87,19 @@ export function applyNodeHeapOption(
   return env;
 }
 
+/**
+ * npm 11+ warns on legacy env-backed configs (Cursor/agent sandboxes set `devdir` for node-gyp).
+ * Remove them so `npm` / `npx` and child processes stay quiet and compatible.
+ */
+export function stripUnsupportedNpmEnvConfig(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  delete env.npm_config_devdir;
+  delete env.NPM_CONFIG_DEVDIR;
+  return env;
+}
+
 /** Apply heap + safe Playwright browsers path for child stages / wrappers. */
 export function applyQaRuntimeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  stripUnsupportedNpmEnvConfig(env);
   applyNodeHeapOption(env);
   applySafePlaywrightBrowsersPath(env);
   return env;

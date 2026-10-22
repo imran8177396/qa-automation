@@ -63,7 +63,7 @@ export function planVisualChecks(): VisualCheckPlan[] {
       },
       {
         id: 'VIS-login-live',
-        name: 'Sauce Demo login visual',
+        name: 'Live-origin login visual',
         status: 'NOT_APPLICABLE',
         reason: 'UI target is the local fixture — live-origin login visuals are not in scope.',
       },
@@ -77,7 +77,7 @@ export function planVisualChecks(): VisualCheckPlan[] {
   return [
     {
       id: 'VIS-login-full',
-      name: 'Login page full layout',
+      name: 'Discovered page full layout',
       status: 'APPLICABLE',
       reason: discoveredPage
         ? `Discovered public page ${discoveredPage.path} (${pages.source}).`
@@ -96,14 +96,14 @@ export function planVisualChecks(): VisualCheckPlan[] {
       name: 'Login heading typography',
       status: heading ? 'APPLICABLE' : 'NOT_APPLICABLE',
       reason: heading
-        ? 'Headings were observed on the discovered login page (h4 on Sauce Demo; no h1).'
+        ? 'Headings were observed on the discovered page.'
         : 'No headings were observed on the discovered page.',
     },
     {
       id: 'VIS-login-brand',
       name: 'Login brand text',
       status: 'APPLICABLE',
-      reason: 'Visible “Swag Labs” brand text is on the discovered login page.',
+      reason: 'Planned brand-text region on the discovered page. Discovery does not verify that brand text is present.',
     },
     {
       id: 'VIS-login-states',
@@ -121,15 +121,15 @@ export function planVisualChecks(): VisualCheckPlan[] {
     },
     {
       id: 'VIS-login-narrow',
-      name: 'Login page visual at 375px viewport',
+      name: 'Discovered page visual at 375px viewport',
       status: 'APPLICABLE',
-      reason: 'Responsive visual difference on the same discovered login page — not a full responsive matrix.',
+      reason: 'Responsive visual difference on the same discovered page — not a full responsive matrix.',
     },
     {
       id: 'VIS-inventory',
-      name: 'Inventory page visual',
+      name: 'Product listing page visual',
       status: 'NOT_APPLICABLE',
-      reason: `Inventory was not discovered and is not reachable without auth. ${authReason}`,
+      reason: `A product listing page was not discovered and is not reachable without auth. ${authReason}`,
     },
     {
       id: 'VIS-cart',
@@ -150,7 +150,7 @@ export function planVisualChecks(): VisualCheckPlan[] {
       reason: categoryReason(
         inventory,
         'image',
-        'No <img> observed (Sauce Demo bot is a CSS background, not an image element).'
+        'No <img> element was observed in discovery.'
       ),
     },
     {

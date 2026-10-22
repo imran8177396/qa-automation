@@ -8,11 +8,14 @@ import { resolveDiscoveryConfig } from './core/scope';
 import { resolveSafetyConfig } from './core/safety-policy';
 import { crawl } from './discovery/crawler';
 import { loadRuntimeEnv } from './lib/load-runtime-env';
+import { sanitizeDiscoveryForPersistence } from './auth/sanitize-persistence';
 import { discoveryCredentials } from './discovery/credentials';
 import { inventoryPage } from './inventory/element-inventory';
 import { classifyElements } from './inventory/classify-elements';
 import { generateChecks } from './planning/generate-checks';
 import { writePlannedUiChecks } from './planning/write-planned-checks';
+import { formatQaAllIntelligenceBriefing } from './intelligence/command-briefing';
+import { runIntelligenceEngine, writeIntelligenceArtifacts } from './intelligence/engine';
 import { readJsonIfExists } from './discovery/write-json';
 import type { PageMap } from './discovery/page-map';
 import type { UiInventory } from './discovery/ui-scan';
@@ -29,6 +32,7 @@ import { writeProfessionalSqaReport } from './reporting/write-enterprise-report'
 import { cleanTestData, shouldKeepArtifacts } from './lib/clean-test-data';
 import { persistCliWebsiteUrl, websiteTargetEnv } from './lib/last-target';
 import { resolveDiscoverUrl } from './discovery/cli';
+import { ensureLoopbackFixtureForUrl } from './lib/ensure-loopback-fixture';
 
 interface CliArgs {
   url: string;
@@ -86,13 +90,16 @@ async function inventorySite(
 async function main(): Promise<void> {
   loadRuntimeEnv();
   const { url, maxPages } = parseArgs();
-  Object.assign(process.env, websiteTargetEnv(url));
+  const fixture = await ensureLoopbackFixtureForUrl(url, { persist: false });
+  const fixtureClose = fixture.close;
+  Object.assign(process.env, websiteTargetEnv(fixture.effectiveUrl));
   const config = loadConfig();
 
   const safety = resolveSafetyConfig(config.safety);
   const discoveryOptions = resolveDiscoveryConfig({ ...config.discovery, maxPages: maxPages ?? config.discovery?.maxPages });
 
-  logStep(`${config.project.name} — Discovery-driven QA test: ${url}`);
+  try {
+  logStep(`${config.project.name} — Discovery-driven QA test: ${fixture.effectiveUrl}`);
   if (shouldKeepArtifacts()) {
     logWarn('Keeping previous run artifacts (--keep-artifacts)');
   } else {
@@ -107,8 +114,16 @@ async function main(): Promise<void> {
   fs.mkdirSync(PATHS.reports.discovery, { recursive: true });
 
   logStep('Crawling site');
-  const discovery = await crawl(url, { ...discoveryOptions, safety, credentials: discoveryCredentials() });
-  fs.writeFileSync(PATHS.discoveryFile, `${JSON.stringify(discovery, null, 2)}\n`, 'utf8');
+  const discovery = await crawl(fixture.effectiveUrl, {
+    ...discoveryOptions,
+    safety,
+    credentials: discoveryCredentials(),
+  });
+  fs.writeFileSync(
+    PATHS.discoveryFile,
+    `${JSON.stringify(sanitizeDiscoveryForPersistence(discovery), null, 2)}\n`,
+    'utf8'
+  );
   logSuccess(
     `Discovered ${discovery.pages.length} page(s) from ${discovery.seedUrl} (truncated: ${discovery.truncated})`
   );
@@ -135,6 +150,19 @@ async function main(): Promise<void> {
   const gated = plannedChecks.filter((check) => check.status !== 'PLANNED').length;
   logSuccess(
     `Planned ${plannedChecks.length} check(s) — ${plannedChecks.length - gated} runnable, ${gated} blocked/not-tested/requires-configuration`
+  );
+
+  logStep('Website intelligence (audit → classify → strategy)');
+  const intelligence = runIntelligenceEngine({ enabled: config.intelligence?.enabled !== false });
+  writeIntelligenceArtifacts(intelligence);
+  logSuccess(
+    `${intelligence.status} — ${intelligence.siteClassification.primaryType}, refresh ${intelligence.classificationRefresh.updated ? 'UPDATED' : 'unchanged'}, ${intelligence.executionPlan.selected.length} module(s) selected, ${intelligence.planValidation.skippedStages.length} stage(s) held back`
+  );
+  console.log(
+    formatQaAllIntelligenceBriefing({
+      classification: intelligence.siteClassification,
+      plan: intelligence.executionPlan,
+    })
   );
 
   logStep('Analyzing SEO');
@@ -211,6 +239,9 @@ async function main(): Promise<void> {
   }
 
   logSuccess('Discovery-driven QA test finished');
+  } finally {
+    if (fixtureClose) await fixtureClose();
+  }
 }
 
 main().catch((error: unknown) => {

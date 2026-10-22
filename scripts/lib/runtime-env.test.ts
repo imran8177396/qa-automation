@@ -6,9 +6,24 @@ import {
   defaultPlaywrightBrowsersDir,
   isUnsafePlaywrightBrowsersPath,
   resolveSafePlaywrightBrowsersPath,
+  stripUnsupportedNpmEnvConfig,
 } from './runtime-env';
 import { decideWrapperExitCode } from '../run-qa-full';
 import { timeoutMsForStageKey, STAGE_TIMEOUT_MS, totalConfiguredStageTimeoutBudgetMs } from '../orchestrator/stage-timeouts';
+
+describe('stripUnsupportedNpmEnvConfig', () => {
+  it('removes legacy npm devdir env vars', () => {
+    const env: NodeJS.ProcessEnv = {
+      npm_config_devdir: 'C:\\tmp\\node-gyp',
+      NPM_CONFIG_DEVDIR: 'C:\\tmp\\node-gyp',
+      QA_WEBSITE_URL: 'http://127.0.0.1:4173',
+    };
+    stripUnsupportedNpmEnvConfig(env);
+    assert.equal(env.npm_config_devdir, undefined);
+    assert.equal(env.NPM_CONFIG_DEVDIR, undefined);
+    assert.equal(env.QA_WEBSITE_URL, 'http://127.0.0.1:4173');
+  });
+});
 
 describe('runtime-env Playwright browsers path', () => {
   it('treats sandbox paths as unsafe', () => {

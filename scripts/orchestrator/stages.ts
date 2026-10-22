@@ -7,17 +7,33 @@ import {
   type OrchestratorPhaseName,
 } from './phases';
 import { timeoutMsForStageKey } from './stage-timeouts';
-import type { StageDefinition } from './types';
+import { planSkipReasonForStage } from '../intelligence/orchestrator-bridge';
+import type { OrchestratorContext, StageDefinition } from './types';
 
 /**
  * qa:all child-process stages. The 20 named contract steps appear in order;
- * extra existing stages (dependencies, content, workflows, collect) still run.
+ * extra existing stages (dependencies, intelligence, content, workflows, collect) still run.
  * Steps 11–12 are one command (`run-performance.ts`, no --authorize-heavy).
  * Opt-in engines (tests.*.enabled) are appended into EXECUTE when selected.
  *
  * Post-EXECUTE order follows the 11-phase flow:
  * NORMALIZE (collect) → COVERAGE → FAILURE ANALYSIS → RETEST → REPORT.
+ * After intelligence writes execution-plan.json, execute-stage skip() consults
+ * that plan. Classification is relevant only; capabilities, prerequisites, and
+ * safety decide what runs. Safety, coverage, and reporting stages are never plan-skipped.
  */
+function withPlanSkip(
+  key: string,
+  existing?: (ctx: OrchestratorContext) => string | null
+): (ctx: OrchestratorContext) => string | null {
+  return (ctx) => {
+    const configSkip = existing?.(ctx) ?? null;
+    if (configSkip) return configSkip;
+    if (!ctx.intelligenceEnabled) return null;
+    return planSkipReasonForStage(key);
+  };
+}
+
 export function buildStages(options?: { tests?: TestsConfig }): StageDefinition[] {
   const tests = options?.tests ?? loadConfig().tests;
   const optIns = selectedOptInEngineDefs(tests);
@@ -47,98 +63,118 @@ export function buildStages(options?: { tests?: TestsConfig }): StageDefinition[
     },
     {
       id: 5,
+      key: 'intelligence',
+      name: 'Website intelligence (audit → classify → strategy)',
+      script: 'scripts/run-intelligence.ts',
+      skip: (ctx) => {
+        if (!ctx.discoveryEnabled) return 'discovery.enabled is false';
+        if (!ctx.intelligenceEnabled) return 'intelligence.enabled is false';
+        return null;
+      },
+    },
+    {
+      id: 6,
       key: 'coverage-planning',
       name: 'Coverage planning',
       script: 'scripts/planning/write-planned-checks.ts',
       skip: (ctx) => (ctx.discoveryEnabled ? null : 'discovery.enabled is false'),
     },
     {
-      id: 6,
+      id: 7,
       key: 'e2e',
       name: 'Playwright UI/E2E',
       script: 'scripts/run-playwright-e2e.ts',
-      skip: (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false'),
-    },
-    {
-      id: 7,
-      key: 'visual',
-      name: 'Visual testing',
-      script: 'scripts/run-visual.ts',
-      skip: (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false'),
+      skip: withPlanSkip('e2e', (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false')),
     },
     {
       id: 8,
-      key: 'responsive',
-      name: 'Responsive testing',
-      script: 'scripts/run-responsive.ts',
-      skip: (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false'),
+      key: 'visual',
+      name: 'Visual testing',
+      script: 'scripts/run-visual.ts',
+      skip: withPlanSkip('visual', (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false')),
     },
     {
       id: 9,
-      key: 'cross-browser',
-      name: 'Cross-browser testing',
-      script: 'scripts/run-cross-browser.ts',
-      skip: (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false'),
+      key: 'responsive',
+      name: 'Responsive testing',
+      script: 'scripts/run-responsive.ts',
+      skip: withPlanSkip('responsive', (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false')),
     },
     {
       id: 10,
-      key: 'accessibility',
-      name: 'Accessibility testing',
-      script: 'scripts/run-accessibility.ts',
-      skip: (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false'),
+      key: 'cross-browser',
+      name: 'Cross-browser testing',
+      script: 'scripts/run-cross-browser.ts',
+      skip: withPlanSkip('cross-browser', (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false')),
     },
     {
       id: 11,
-      key: 'api',
-      name: 'Postman API',
-      script: 'scripts/run-api.ts',
-      skip: (ctx) => (ctx.postmanEnabled ? null : 'postman.enabled is false'),
+      key: 'accessibility',
+      name: 'Accessibility testing',
+      script: 'scripts/run-accessibility.ts',
+      skip: withPlanSkip('accessibility', (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false')),
     },
     {
       id: 12,
-      key: 'performance',
-      name: 'UI performance + JMeter smoke (liveness only)',
-      script: 'scripts/run-performance.ts',
-      skip: (ctx) =>
-        ctx.jmeterEnabled || ctx.playwrightEnabled
-          ? null
-          : 'jmeter.enabled and playwright.enabled are false',
+      key: 'api',
+      name: 'Postman API',
+      script: 'scripts/run-api.ts',
+      skip: withPlanSkip('api', (ctx) => (ctx.postmanEnabled ? null : 'postman.enabled is false')),
     },
     {
       id: 13,
+      key: 'performance',
+      name: 'UI performance + JMeter smoke (liveness only)',
+      script: 'scripts/run-performance.ts',
+      skip: withPlanSkip('performance', (ctx) =>
+        ctx.jmeterEnabled || ctx.playwrightEnabled
+          ? null
+          : 'jmeter.enabled and playwright.enabled are false'
+      ),
+    },
+    {
+      id: 14,
       key: 'security',
       name: 'Security QA',
       script: 'scripts/run-security.ts',
-      skip: (ctx) => (ctx.securityEnabled ? null : 'security.enabled is false'),
+      skip: withPlanSkip('security', (ctx) => (ctx.securityEnabled ? null : 'security.enabled is false')),
       // Page-fetch based, no browser/JVM resource — safe to run alongside seo/content.
       parallelGroup: 'page-scan',
     },
     {
-      id: 14,
+      id: 15,
       key: 'seo',
       name: 'SEO QA',
       script: 'scripts/run-seo.ts',
-      skip: (ctx) => (ctx.seoEnabled ? null : 'seo.enabled is false'),
-      parallelGroup: 'page-scan',
-    },
-    {
-      id: 15,
-      key: 'content',
-      name: 'Content QA',
-      script: 'scripts/run-content.ts',
-      skip: (ctx) => (ctx.contentEnabled ? null : 'content.enabled is false'),
+      skip: withPlanSkip('seo', (ctx) => (ctx.seoEnabled ? null : 'seo.enabled is false')),
       parallelGroup: 'page-scan',
     },
     {
       id: 16,
+      key: 'content',
+      name: 'Content QA',
+      script: 'scripts/run-content.ts',
+      skip: withPlanSkip('content', (ctx) => (ctx.contentEnabled ? null : 'content.enabled is false')),
+      parallelGroup: 'page-scan',
+    },
+    {
+      id: 17,
+      key: 'console-network',
+      name: 'Console errors and failed requests',
+      script: 'scripts/run-console-network.ts',
+      // Launches Chromium per page, so it stays out of the fetch-only page-scan group.
+      skip: (ctx) => (ctx.consoleNetworkEnabled ? null : 'consoleNetwork.enabled is false'),
+    },
+    {
+      id: 18,
       key: 'workflows',
       name: 'Combined UI+API workflows',
       script: 'scripts/run-workflows.ts',
-      skip: (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false'),
+      skip: withPlanSkip('workflows', (ctx) => (ctx.playwrightEnabled ? null : 'playwright.enabled is false')),
     },
   ];
 
-  let nextId = 17;
+  let nextId = 19;
   for (const optIn of optIns) {
     stages.push({
       id: nextId,

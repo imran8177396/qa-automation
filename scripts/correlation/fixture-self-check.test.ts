@@ -33,7 +33,7 @@ describe('fixture correlation self-check', () => {
     assert.equal(evidence.request?.status, 200);
     assert.match(evidence.request?.url ?? '', /\/api\/status/);
     assert.equal(evidence.uiAssertion?.actual, 'ok');
-    assert.match(evidence.note ?? '', /not Sauce Demo coverage/i);
+    assert.match(evidence.note ?? '', /not product-origin coverage/i);
     }
   );
 });

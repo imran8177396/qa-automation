@@ -59,6 +59,8 @@ export interface OrchestratorContext {
   securityEnabled: boolean;
   seoEnabled: boolean;
   contentEnabled: boolean;
+  consoleNetworkEnabled: boolean;
+  intelligenceEnabled: boolean;
   failureAnalysisEnabled: boolean;
   retestEnabled: boolean;
   reportEnabled: boolean;

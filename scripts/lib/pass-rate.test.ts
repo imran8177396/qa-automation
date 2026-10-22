@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ASSERTION_PASS_RATE_SCOPE,
+  PRODUCT_PASS_RATE_SCOPE,
   UI_EXECUTION_PASS_RATE_SCOPE,
   assertNoConflictingRates,
   assertionPassRate,
+  productPassRate,
   uiExecutionPassRate,
 } from './pass-rate';
 
@@ -54,6 +56,15 @@ test('assertNoConflictingRates throws when the same scope label differs', () => 
     () => assertNoConflictingRates([a, conflicting]),
     /Conflicting pass rates for scope "uiExecutionPassRate"/
   );
+});
+
+test('productPassRate uses PASSED and FAILED_PRODUCT only', () => {
+  const rate = productPassRate({ passed: 5, failedProduct: 2 });
+  assert.equal(rate.scope, PRODUCT_PASS_RATE_SCOPE);
+  assert.equal(rate.numerator, 5);
+  assert.equal(rate.denominator, 7);
+  assert.equal(rate.value, 71.4);
+  assert.notEqual(rate.denominator, 5 + 2 + 1);
 });
 
 test('assertNoConflictingRates allows identical rates and different scopes', () => {

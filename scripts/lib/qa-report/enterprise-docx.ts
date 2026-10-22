@@ -251,8 +251,9 @@ function kpiTable(model: EnterpriseReportModel): Table {
     ['Passed', String(model.kpi.passed)],
     ['Failed', String(model.kpi.failed)],
     ['Skipped', String(model.kpi.skipped)],
-    ['UI execution pass rate', model.passRates.uiFormatted],
-    ['Assertion pass rate', model.passRates.assertionFormatted],
+    ['Pass rate', model.passRates.productFormatted],
+    ['UI runs passed / run', model.passRates.uiFormatted],
+    ['Assertions passed / executed', model.passRates.assertionFormatted],
     ['Unique UI Scenarios', String(model.kpi.uniqueUiScenarios)],
     ['Browser Coverage', model.kpi.browserCoverage],
     ['API Requests', String(model.kpi.apiRequests)],
@@ -481,7 +482,7 @@ export async function generateEnterpriseDocx(
         ['Passed', String(model.playwright.passed)],
         ['Failed', String(model.playwright.failed)],
         ['Skipped', String(model.playwright.skipped)],
-        ['Pass Rate', model.playwright.passRate],
+        ['UI runs passed / run', model.playwright.passRate],
         ['Total Duration (ms)', String(model.playwright.durationMs)],
       ],
       4500
@@ -489,7 +490,7 @@ export async function generateEnterpriseDocx(
     h2('2.6.2 Browser Summary'),
     p(model.playwright.engineCaveats.join(' ')),
     tbl(
-      ['Browser', 'Status', 'Reason', 'Tests', 'Passed', 'Failed', 'Skipped', 'Pass Rate'],
+      ['Browser', 'Status', 'Reason', 'Tests', 'Passed', 'Failed', 'Skipped', 'UI runs passed / run'],
       model.playwright.browsers.map((b) => [
         b.browser,
         String(b.status),
@@ -988,7 +989,7 @@ export async function generateEnterpriseDocx(
           ['Uncovered', String(model.coverage.advanced.uncovered)],
           ['Item coverage', `${model.coverage.advanced.itemCoveragePercent}%`],
           [
-            'Pass rate (not coverage)',
+            'Inventory executions passed / executed (not coverage, not the pass rate)',
             model.coverage.advanced.passRatePercent == null
               ? 'n/a'
               : `${model.coverage.advanced.passRatePercent}%`,

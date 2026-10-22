@@ -32,6 +32,7 @@ import {
 } from './phases';
 import type { TestsConfig } from '../types';
 import { loadConfig } from '../lib/load-config';
+import { rebuildCanonicalResultsFromDisk } from '../core/results/collect';
 
 function toTimelineRows(results: StageResult[]): StageTimelineRow[] {
   return results.map((row) => ({
@@ -124,6 +125,14 @@ export function writeOrchestratorArtifacts(input: {
   writeJson(PATHS.orchestratorEngineSelection, selection);
   writeJson(PATHS.orchestratorNormalizedResults, normalized);
   writeJson(PATHS.orchestratorAssertions, assertions);
+  try {
+    rebuildCanonicalResultsFromDisk({
+      runId: summary.executionId,
+      targetUrl: input.url,
+    });
+  } catch {
+    /* Canonical store is additive; collect still writes orchestrator summary. */
+  }
   writeJson(path.join(PATHS.reports.summary, 'qa-all.json'), summary);
   fs.writeFileSync(path.join(dir, 'universal-qa-flow.md'), formatUniversalQaFlowMarkdown(universalFlow), 'utf8');
   fs.writeFileSync(path.join(dir, 'quality-gate.md'), `${formatQualityGateBanner(qualityGate).trim()}\n`, 'utf8');

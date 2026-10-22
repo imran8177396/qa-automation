@@ -12,9 +12,9 @@ test('@workflow documented correlated configuration', async () => {
   if (plan.correlated.length === 0) {
     expect(
       plan.correlated,
-      `UNCOVERED / NOT_APPLICABLE: ${NO_DISCOVERED_XHR_AND_NO_PAIR}. Inferred discovery workflows still execute when present. JSONPlaceholder is not forced into Sauce Demo UI.`
+      `UNCOVERED / NOT_APPLICABLE: ${NO_DISCOVERED_XHR_AND_NO_PAIR}. Inferred discovery workflows still execute when present. A documented API host is not forced onto this UI origin.`
     ).toEqual([]);
-    expect(plan.applicability.discoveredXhrCount, 'Sauce Demo REST is not invented when discovery recorded 0 XHR').toBe(0);
+    expect(plan.applicability.discoveredXhrCount, 'REST endpoints are not invented when discovery recorded 0 XHR').toBe(0);
     return;
   }
   expect(plan.correlated.length).toBeGreaterThan(0);

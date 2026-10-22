@@ -7,7 +7,10 @@ import type {
   PageAccess,
   PageHeading,
 } from './types';
+import type { InventoryAuthenticationScope } from './authentication-scope';
+import { scopeFromAuthDiscovery } from './authentication-scope';
 import type { AuthAttempt } from './auth-session';
+import type { NormalizedPageAuthentication } from '../auth/discovery-types';
 import type { RedirectHop } from './redirects';
 import type {
   AuthenticatedCoverage,
@@ -38,6 +41,10 @@ export interface PageMapEntry {
   metadata?: Record<string, unknown>;
   applicableTestTypes: ReturnType<typeof applicableTestTypes>;
   isAutoindex?: boolean;
+  /** Normalized authentication discovery (evidence-based). */
+  authDiscovery?: NormalizedPageAuthentication;
+  /** Inventory authentication scope for this page. */
+  authentication?: InventoryAuthenticationScope;
 }
 
 export interface RouteEntry {
@@ -70,6 +77,7 @@ export interface PageMap {
   pagesDiscoveredRaw?: number;
   pagesDiscoveredUnique?: number;
   auth?: AuthAttempt;
+  authenticationDiscovery?: NormalizedPageAuthentication[];
   categoryStatus: CategoryStatus[];
   /** Screen identity (url + state). Filled by attachScreenInventory / run-discover. */
   screens?: DiscoveredScreen[];
@@ -130,6 +138,8 @@ export function buildPageMap(discovery: DiscoveryResult): PageMap {
       error: page.error,
       applicableTestTypes: applicableTestTypes('pages'),
       isAutoindex: page.isAutoindex,
+      authDiscovery: page.authDiscovery,
+      authentication: page.inventoryAuthentication ?? scopeFromAuthDiscovery(page),
     };
   });
 
@@ -180,6 +190,7 @@ export function buildPageMap(discovery: DiscoveryResult): PageMap {
     pagesDiscoveredRaw: discovery.pagesDiscoveredRaw,
     pagesDiscoveredUnique: discovery.pagesDiscoveredUnique,
     auth: discovery.auth,
+    authenticationDiscovery: discovery.authenticationDiscovery,
     categoryStatus: [
       rollupCategory('pages', pages.filter((page) => page.access !== 'gated').length, gatedCount, 'No pages were crawled'),
       rollupCategory('routes', routes.length, 0, 'No routes were derived from crawled URLs'),

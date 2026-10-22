@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
 import { PATHS } from '../lib/paths';
+import { stripUnsupportedNpmEnvConfig } from '../lib/runtime-env';
 
 export interface LoggedRequest {
   method: string;
@@ -22,6 +23,44 @@ export interface FixtureChildProcess {
 }
 
 export const DEFAULT_FIXTURE_PORT = 4173;
+
+const FIXTURE_PROBE_PATH = '/index.html';
+
+/** True when the local fixture responds on the given origin (e.g. http://127.0.0.1:4173). */
+export function probeFixtureSite(
+  origin: string,
+  timeoutMs = 2500
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    const req = http.get(`${origin.replace(/\/$/, '')}${FIXTURE_PROBE_PATH}`, (res) => {
+      res.resume();
+      finish(res.statusCode !== undefined && res.statusCode >= 200 && res.statusCode < 500);
+    });
+    req.on('error', () => finish(false));
+    req.on('timeout', () => {
+      req.destroy();
+      finish(false);
+    });
+    req.setTimeout(Math.min(timeoutMs, 2000));
+    req.on('close', () => clearTimeout(timer));
+  });
+}
+
+export async function waitForFixtureSite(origin: string, timeoutMs = 20000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await probeFixtureSite(origin, 1500)) return true;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -101,7 +140,7 @@ export function startFixtureServer(port = 0): Promise<FixtureServer> {
           JSON.stringify({
             ok: true,
             service: 'fixture-self-check',
-            note: 'Local fixture API for framework UI↔API correlation. Not a Sauce Demo endpoint.',
+            note: 'Local fixture API for framework UI↔API correlation. Not a product endpoint.',
           })
         );
         return;
@@ -175,15 +214,58 @@ export function startFixtureServer(port = 0): Promise<FixtureServer> {
  * Child-process fixture. Use this when the parent will spawnSync Playwright — an in-process
  * http.Server cannot accept connections while the event loop is blocked.
  */
+export interface StartFixtureChildOptions {
+  /** Keep serving after the parent CLI exits (discover-only, etc.). */
+  persist?: boolean;
+}
+
 export function startFixtureChildProcess(
-  port = Number(process.env.PORT) || DEFAULT_FIXTURE_PORT
+  port = Number(process.env.PORT) || DEFAULT_FIXTURE_PORT,
+  options: StartFixtureChildOptions = {}
 ): Promise<FixtureChildProcess> {
+  const origin = `http://127.0.0.1:${port}`;
+  const persist = options.persist === true;
+
+  if (persist) {
+    const child = spawn(
+      process.execPath,
+      ['--import', 'tsx', path.join(PATHS.root, 'scripts', 'testing', 'serve-fixture-site.ts')],
+      {
+        cwd: PATHS.root,
+        env: stripUnsupportedNpmEnvConfig({ ...process.env, PORT: String(port) }),
+        detached: true,
+        stdio: 'ignore',
+      }
+    );
+    child.unref();
+    return waitForFixtureSite(origin).then((ready) => {
+      if (!ready) {
+        try {
+          child.kill();
+        } catch {
+          /* ignore */
+        }
+        throw new Error(`Fixture server did not start on port ${port}`);
+      }
+      return {
+        url: origin,
+        close: async () => {
+          try {
+            child.kill();
+          } catch {
+            /* ignore */
+          }
+        },
+      };
+    });
+  }
+
   const child = spawn(
     process.execPath,
     ['--import', 'tsx', path.join(PATHS.root, 'scripts', 'testing', 'serve-fixture-site.ts')],
     {
       cwd: PATHS.root,
-      env: { ...process.env, PORT: String(port) },
+      env: stripUnsupportedNpmEnvConfig({ ...process.env, PORT: String(port) }),
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
@@ -205,7 +287,7 @@ export function startFixtureChildProcess(
       if (text.includes('Fixture site running')) {
         clearTimeout(timer);
         resolve({
-          url: `http://127.0.0.1:${port}`,
+          url: origin,
           close: () =>
             new Promise<void>((res) => {
               if (child.exitCode !== null || child.signalCode !== null) {
@@ -230,10 +312,11 @@ export function startFixtureChildProcess(
 
 /** Starts the fixture child process, or returns null when that port is already in use. */
 export async function ensureFixtureChildProcess(
-  port = DEFAULT_FIXTURE_PORT
+  port = DEFAULT_FIXTURE_PORT,
+  options: StartFixtureChildOptions = {}
 ): Promise<FixtureChildProcess | null> {
   try {
-    return await startFixtureChildProcess(port);
+    return await startFixtureChildProcess(port, options);
   } catch (error) {
     if (String(error).includes('EADDRINUSE')) {
       return null;
@@ -243,6 +326,7 @@ export async function ensureFixtureChildProcess(
 }
 
 if (require.main === module) {
+  stripUnsupportedNpmEnvConfig(process.env);
   startFixtureServer(Number(process.env.PORT) || DEFAULT_FIXTURE_PORT).then((server) => {
     // eslint-disable-next-line no-console
     console.log(`Fixture site running at ${server.url}`);

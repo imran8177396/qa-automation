@@ -1,0 +1,15 @@
+---
+description: Bounded exploratory scenarios stay outside trusted regression and official coverage
+globs: scripts/exploration/**,tests/e2e/generated/exploratory-scenarios.spec.ts
+alwaysApply: false
+---
+
+# Exploratory scenarios
+
+Exploration is a planning output of coverage planning, not a new pipeline product.
+
+- Generate only from observed controls, in-scope links, discovered workflows, and explicit `content.expectedValues`.
+- Do not invent business assertions. Missing oracles stay `requires-review` or `blocked`.
+- Do not submit forms, pay, delete, or walk protected routes unless orchestration already enabled a session and `exploration.allowAuthenticated` is true.
+- Write promotion proposals to `reports/discovery/exploration-promotion-proposals.json` only. Never copy them into hand-written specs.
+- Status `generated` is not coverage. Only executed `passed` / `failed` rows are execution evidence, and they still do not increment official item coverage.

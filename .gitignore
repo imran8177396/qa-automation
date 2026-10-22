@@ -27,6 +27,9 @@ visual-baselines/**/*-diff.png
 # Historical archives reports/history and reports/allure/history are preserved.
 reports/
 
+# Stryker sandbox. Deleted after each lab run.
+.stryker-tmp/
+
 # JMeter / tool scratch
 temp/
 jmeter.log

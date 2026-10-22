@@ -13,6 +13,7 @@ export const EXECUTION_STAGE_KEYS = [
   'security',
   'seo',
   'content',
+  'console-network',
   'workflows',
 ] as const;
 
@@ -30,6 +31,7 @@ export const OPT_IN_EXECUTION_STAGE_KEYS = [
   'localization',
   'ai',
   'productionVerification',
+  'effectiveness',
 ] as const;
 
 export type ExecutionStageKey = (typeof EXECUTION_STAGE_KEYS)[number];
@@ -37,7 +39,7 @@ export type ExecutionStageKey = (typeof EXECUTION_STAGE_KEYS)[number];
 export function stagePhaseForKey(key: string): StagePhase {
   if (key === 'preflight' || key === 'dependencies') return 'setup';
   if (key === 'discovery') return 'discovery';
-  if (key === 'inventory' || key === 'coverage-planning') return 'inventory';
+  if (key === 'inventory' || key === 'intelligence' || key === 'coverage-planning') return 'inventory';
   if (isExecutionStageKey(key)) return 'execution';
   return 'post';
 }

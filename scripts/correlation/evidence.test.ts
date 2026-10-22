@@ -50,8 +50,8 @@ describe('correlation evidence', () => {
         },
       ],
     });
-    assert.equal(report.correlationUsed, false, 'fixture self-check must not count as Sauce Demo correlation');
-    assert.match(report.reason, /not Sauce Demo coverage/i);
+    assert.equal(report.correlationUsed, false, 'fixture self-check must not count as product-origin correlation');
+    assert.match(report.reason, /not product-origin coverage/i);
     const fixture = report.items.find((row) => row.id === 'WF-FIXTURE-SELF-CHECK');
     assert.equal(fixture?.request?.method, 'GET');
     assert.equal(fixture?.request?.status, 200);

@@ -104,7 +104,7 @@ export function classifyDocumentedPair(
   if (!documented) {
     return {
       status: 'UNCOVERED',
-      reason: `UNCOVERED: ${pair.apiMethod} ${pair.apiPath} is not in qa.config.json postman.requests — Sauce Demo REST paths are not invented.`,
+      reason: `UNCOVERED: ${pair.apiMethod} ${pair.apiPath} is not in qa.config.json postman.requests — REST paths are not invented.`,
       documented: false,
       observed: matches.length > 0,
       compatibleOrigins,
@@ -134,7 +134,7 @@ export function classifyDocumentedPair(
   return {
     status: 'NOT_APPLICABLE',
     reason:
-      'NOT_APPLICABLE: documented API host does not match the UI origin and no discovered XHR binds them. JSONPlaceholder is not forced into Sauce Demo UI tests.',
+      'NOT_APPLICABLE: documented API host does not match the UI origin and no discovered XHR binds them. A documented API host is not forced onto this UI origin.',
     documented: true,
     observed: false,
     compatibleOrigins: false,

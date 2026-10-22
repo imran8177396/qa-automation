@@ -92,8 +92,9 @@ export function generateEnterpriseHtml(
     ['Passed', String(model.kpi.passed)],
     ['Failed', String(model.kpi.failed)],
     ['Skipped', String(model.kpi.skipped)],
-    ['UI execution pass rate', model.passRates.uiFormatted],
-    ['Assertion pass rate', model.passRates.assertionFormatted],
+    ['Pass rate', model.passRates.productFormatted],
+    ['UI runs passed / run', model.passRates.uiFormatted],
+    ['Assertions passed / executed', model.passRates.assertionFormatted],
     ['UI Scenarios', String(model.kpi.uniqueUiScenarios)],
     ['Browsers', model.kpi.browserCoverage],
     ['API Requests', String(model.kpi.apiRequests)],
@@ -202,16 +203,18 @@ export function generateEnterpriseHtml(
       width: 100%;
       border-collapse: collapse;
       margin: 0.75rem 0 1.25rem;
-      font-size: 0.92rem;
-      table-layout: fixed;
-      word-wrap: break-word;
-      overflow-wrap: anywhere;
+      font-size: 0.75rem;
+      table-layout: auto;
     }
     th, td {
       border: 1px solid var(--border);
-      padding: 0.45rem 0.6rem;
+      padding: 0.28rem 0.4rem;
       vertical-align: top;
       text-align: left;
+      white-space: normal;
+      overflow-wrap: break-word;
+      word-break: normal;
+      line-height: 1.35;
     }
     th { background: var(--header); color: var(--navy); }
     td.pass, .pass { color: var(--pass); font-weight: 700; }
@@ -331,7 +334,7 @@ export function generateEnterpriseHtml(
     )}
     ${heading('kpi')}
     <div class="kpi-grid">${kpiCards}</div>
-    <p>UI execution pass rate: ${escapeHtml(model.passRates.uiFormatted)}. Assertion pass rate: ${escapeHtml(model.passRates.assertionFormatted)}.</p>
+    <p>Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${escapeHtml(model.passRates.productFormatted)}. UI runs passed / run: ${escapeHtml(model.passRates.uiFormatted)}. Assertions passed / executed: ${escapeHtml(model.passRates.assertionFormatted)}.</p>
     <div class="status-banner ${statusClass(model.meta.overallStatus)}">Overall QA Status: ${escapeHtml(model.meta.overallStatus)}</div>
     <p><strong>Release Decision Preview:</strong> ${escapeHtml(model.releaseRecommendation.decision)}</p>
 
@@ -391,7 +394,7 @@ export function generateEnterpriseHtml(
         ['Passed', String(model.playwright.passed)],
         ['Failed', String(model.playwright.failed)],
         ['Skipped', String(model.playwright.skipped)],
-        ['Pass Rate', model.playwright.passRate],
+        ['UI runs passed / run', model.playwright.passRate],
         ['Total Duration (ms)', String(model.playwright.durationMs)],
       ],
       'Playwright summary metrics were not populated'
@@ -399,7 +402,7 @@ export function generateEnterpriseHtml(
     ${heading('playwright-browsers')}
     <p>${escapeHtml(model.playwright.engineCaveats.join(' '))}</p>
     ${t(
-      ['Browser', 'Status', 'Reason', 'Tests', 'Passed', 'Failed', 'Skipped', 'Pass Rate'],
+      ['Browser', 'Status', 'Reason', 'Tests', 'Passed', 'Failed', 'Skipped', 'UI runs passed / run'],
       model.playwright.browsers.map((b) => [
         b.browser,
         String(b.status),

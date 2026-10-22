@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Fixture Site — Login with OTP</title>
+  <link rel="stylesheet" href="/fixture.css" />
+</head>
+<body>
+  <main>
+    <h1>Sign in</h1>
+    <form id="login-form">
+      <label for="user">Username</label>
+      <input id="user" name="username" type="text" data-test="username" />
+
+      <label for="pass">Password</label>
+      <input id="pass" name="password" type="password" data-test="password" />
+
+      <button type="submit" data-test="login-button">Login</button>
+    </form>
+    <section id="otp-step" hidden>
+      <h2>Enter your one-time code</h2>
+      <label for="otp">Verification code</label>
+      <input id="otp" name="otp" type="text" autocomplete="one-time-code" />
+      <p>Use your authenticator app to approve sign-in.</p>
+    </section>
+  </main>
+  <script>
+    document.getElementById('login-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var user = document.getElementById('user').value;
+      var pass = document.getElementById('pass').value;
+      if (user === 'fixture-user' && pass === 'fixture-pass') {
+        document.getElementById('otp-step').hidden = false;
+        return;
+      }
+    });
+  </script>
+</body>
+</html>

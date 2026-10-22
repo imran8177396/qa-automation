@@ -73,7 +73,7 @@ export function deriveRiskAreas(items: InventoryItem[], records: CoverageRecord[
         severity: 'high',
         category: 'uncovered',
         reason:
-          'Discovery observed 0 xhr/fetch/websocket calls. Sauce Demo product APIs were not invented. Configured JSONPlaceholder requests are a separate documented API target, not Sauce Demo XHR.',
+          'Discovery observed 0 xhr/fetch/websocket calls. Product APIs were not invented. Configured Postman requests are a separate documented API target, not product XHR from this website.',
         itemIds: catApi ? [catApi.id] : [],
       })
     );
@@ -161,7 +161,7 @@ export function deriveRiskAreas(items: InventoryItem[], records: CoverageRecord[
         severity: kind === 'api' || rows.length === testable ? 'high' : 'medium',
         category: 'uncovered',
         reason: configuredApi
-          ? 'Configured Postman/API items are UNCOVERED until Postman CLI evidence exists. They are not Sauce Demo product XHR and are not counted as Sauce Demo API coverage.'
+          ? 'Configured Postman/API items are UNCOVERED until Postman CLI evidence exists. They are not product XHR from this website and are not counted as its API coverage.'
           : rows[0].reason,
         itemIds: rows.map((row) => row.id),
       })

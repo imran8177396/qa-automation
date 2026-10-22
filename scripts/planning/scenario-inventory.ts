@@ -1499,8 +1499,10 @@ function planDynamicForScreen(input: {
 }): void {
   const { push, screen, elements, existingChecks, evidence } = input;
   const existingSubcaseIds = collectExistingSubcaseIds(existingChecks, screen.id);
+  const frequency = locatorFrequency(elements);
   const mapped: DynamicElementInput[] = elements.map((el) => {
     const kind = resolveElementKind(el);
+    const gated = gateLocator(el, frequency);
     return {
       elementId: el.elementId,
       type: String(el.elementKind ?? el.elementType ?? kind),
@@ -1508,6 +1510,10 @@ function planDynamicForScreen(input: {
       accessibleName: el.accessibleName,
       accept: el.attributes?.accept ?? null,
       role: el.attributes?.role ?? null,
+      locator: gated.ok ? gated.locator : null,
+      required: el.required,
+      unrunnableStatus: gated.ok ? undefined : gated.status,
+      unrunnableReason: gated.ok ? undefined : gated.reason,
     };
   });
 

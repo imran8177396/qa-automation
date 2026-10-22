@@ -18,18 +18,37 @@ export function parseOrchestratorCli(argv: string[] = process.argv.slice(2)): {
   const failFast = cleaned.includes('--fail-fast');
   const keepArtifacts = cleaned.includes('--keep-artifacts');
   const fast = cleaned.includes('--fast');
-  const extraArgs = cleaned.filter(
-    (arg) =>
-      arg !== '--fail-fast' &&
-      arg !== '--keep-artifacts' &&
-      arg !== '--fast' &&
-      !arg.startsWith('--url=') &&
-      arg.startsWith('--')
-  );
-  const urlArg = cleaned.find((arg) => arg.startsWith('--url='));
-  const positional = cleaned.find((arg) => !arg.startsWith('--'));
+  const consumed = new Set<number>();
+  let url: string | undefined;
+
+  const eqIndex = cleaned.findIndex((arg) => arg.startsWith('--url='));
+  if (eqIndex >= 0) {
+    url = cleaned[eqIndex].slice('--url='.length);
+    consumed.add(eqIndex);
+  } else {
+    const flagIndex = cleaned.findIndex((arg) => arg === '--url');
+    const flagValue = flagIndex >= 0 ? cleaned[flagIndex + 1] : undefined;
+    if (flagIndex >= 0 && flagValue && !flagValue.startsWith('--')) {
+      url = flagValue;
+      consumed.add(flagIndex);
+      consumed.add(flagIndex + 1);
+    } else {
+      const positionalIndex = cleaned.findIndex((arg) => !arg.startsWith('--'));
+      if (positionalIndex >= 0) {
+        url = cleaned[positionalIndex];
+        consumed.add(positionalIndex);
+      }
+    }
+  }
+
+  const extraArgs = cleaned.filter((arg, index) => {
+    if (consumed.has(index)) return false;
+    if (arg === '--fail-fast' || arg === '--keep-artifacts' || arg === '--fast') return false;
+    return arg.startsWith('--');
+  });
+
   return {
-    url: urlArg ? urlArg.slice('--url='.length) : positional,
+    url,
     failFast,
     keepArtifacts,
     fast,

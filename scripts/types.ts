@@ -1,6 +1,7 @@
 import type { PlaywrightBrowser } from './lib/playwright-browsers';
 import type { JmeterThresholds, PerformanceProfile, PerformanceProfilePlan } from './performance/types';
 import type { LighthouseThresholds } from './lighthouse/types';
+import type { AuthConfigSection } from './auth/types';
 
 export type { PlaywrightBrowser };
 export type PipelineStep = 'sync' | 'api' | 'e2e' | 'load';
@@ -413,6 +414,14 @@ export interface TestsConfig {
    */
   mutation?: MutationTestsConfig;
   /**
+   * Optional Stryker lab on an allowlisted fixture. Default enabled false.
+   * Does not run inside qa:all unless enabled. Smoke budget is the CI default.
+   */
+  effectiveness?: {
+    enabled: boolean;
+    budget?: 'smoke' | 'full';
+  };
+  /**
    * Optional deterministic race / concurrency model. Default enabled false.
    * Not part of the default PR suite. Live multi-process races are not executed.
    */
@@ -509,6 +518,34 @@ export interface RetryConfig {
 }
 
 /** Optional release-gate thresholds. Default blockRelease false — does not block. */
+export interface FlakyDetectionConfig {
+  windowSize?: number;
+  /** Values below 2 are raised to 2. One failure is never flaky. */
+  minimumObservations?: number;
+}
+
+export interface ReleasePolicyConfig {
+  version: string;
+  requiredModules?: string[];
+  minProductPassRatePercent?: number | null;
+  minProductExecutionCoveragePercent?: number | null;
+  maxEnvironmentFailureRatePercent?: number | null;
+  maxFlakyTestRatePercent?: number | null;
+  maxUnresolvedCriticalDefects?: number | null;
+  prohibitedStates?: Array<
+    | 'PASSED'
+    | 'FAILED_PRODUCT'
+    | 'ERROR_AUTOMATION'
+    | 'ERROR_ENVIRONMENT'
+    | 'BLOCKED'
+    | 'SKIPPED'
+    | 'NOT_APPLICABLE'
+    | 'NOT_EXECUTED'
+    | 'NEEDS_REVIEW'
+  >;
+  requireEvidenceForProductOutcomes?: boolean;
+}
+
 export interface QualityGateConfig {
   blockRelease?: boolean;
   maxCriticalFailures?: number;
@@ -576,6 +613,25 @@ export interface RiskConfig {
   profile?: RiskSelectionProfileConfig;
 }
 
+export interface TargetPolicyFileConfig {
+  profile?: 'product' | 'demo' | 'fixture';
+  allowedHosts?: string[];
+  permittedProtocols?: Array<'http' | 'https'>;
+  permittedTestCategories?: string[];
+  externalDependencies?: Array<{ id: string; host: string; purpose: string }>;
+  safety?: {
+    allowFormSubmit?: boolean;
+    allowDestructive?: boolean;
+    allowIntrusiveSecurity?: boolean;
+  };
+  authentication?: {
+    required?: boolean;
+    loginPath?: string;
+    usernameEnv?: string;
+    passwordEnv?: string;
+  };
+}
+
 export interface QaConfig {
   project: ProjectConfig;
   /**
@@ -591,6 +647,12 @@ export interface QaConfig {
    */
   environments?: EnvironmentsConfig;
   /**
+   * Project target policy. Empty allowedHosts means the validated base URL host only.
+   * Profile `demo` is required before Sauce Demo POM specs can run.
+   * Profile `fixture` is required before the session-lifecycle fixture spec can run.
+   */
+  targetPolicy?: TargetPolicyFileConfig;
+  /**
    * Platform execution planning defaults. Optional; absent → parallel false, maxExtraAttempts 0, maxConcurrency 1.
    * Does not change existing runner spawn order.
    */
@@ -604,6 +666,12 @@ export interface QaConfig {
    * Optional release-gate thresholds. Default `blockRelease: false` — never blocks when omitted.
    */
   qualityGate?: QualityGateConfig;
+  /**
+   * Versioned release decision. Thresholds left unset are not treated as 0 or 100.
+   * An empty rule set decides NOT_CONFIGURED, which is not a product pass.
+   */
+  releasePolicy?: ReleasePolicyConfig;
+  flakyDetection?: FlakyDetectionConfig;
   /**
    * Optional configurable quality gates. Default `{ enabled: false }` — does not fail the run.
    * Thresholds are caller-supplied when enabling; not wired into run-all.
@@ -632,6 +700,11 @@ export interface QaConfig {
     username: string;
     password: string;
   };
+  /**
+   * Optional Authentication Engine settings (non-secret only — see scripts/auth/).
+   * Credentials stay env-only (QA_USERNAME/QA_PASSWORD); they are never read from config.
+   */
+  auth?: AuthConfigSection;
   pipeline: {
     steps: PipelineStep[];
     failFast: boolean;
@@ -661,6 +734,13 @@ export interface QaConfig {
       note?: string;
     };
     requests: PostmanRequestConfig[];
+  };
+  /**
+   * Visual baseline policy. Missing baselines are BASELINE_MISSING unless
+   * requireMissingBaseline is true.
+   */
+  visual?: {
+    requireMissingBaseline?: boolean;
   };
   playwright: {
     enabled: boolean;
@@ -772,6 +852,38 @@ export interface QaConfig {
    */
   security?: {
     enabled?: boolean;
+    /**
+     * Optional OWASP ZAP Automation Framework scan inside the existing security stage.
+     * Disabled by default. No passwords or tokens belong in this object.
+     */
+    zap?: {
+      enabled?: boolean;
+      /** Must be true before any ZAP process is started. */
+      authorized?: boolean;
+      runtime?: 'executable' | 'docker';
+      /** Path to zap.bat or zap.sh. Empty uses ZAP_EXECUTABLE or PATH. */
+      executable?: string;
+      dockerImage?: string;
+      /** baseline = spider + passive wait. full still needs activeScan true. */
+      profile?: 'baseline' | 'full';
+      /** Explicit opt-in for the activeScan job. Default false. */
+      activeScan?: boolean;
+      /** Hostnames allowed to receive an active scan. Loopback is allowed when activeScan is true. */
+      allowActiveHosts?: string[];
+      excludePaths?: string[];
+      timeoutMs?: number;
+      maxDurationMinutes?: number;
+      openApiFile?: string;
+      graphqlFile?: string;
+      graphqlEndpoint?: string;
+      authentication?: {
+        enabled?: boolean;
+        loginUrl?: string;
+        /** Environment variable name only. The value is never stored here. */
+        usernameEnv?: string;
+        passwordEnv?: string;
+      };
+    };
   };
   /**
    * Dependency & secrets QA — npm audit advisories plus a pattern-based
@@ -792,6 +904,10 @@ export interface QaConfig {
     enabled?: boolean;
     missingPath?: string;
     expectedRedirects?: Array<{ from: string; to?: string; status?: number }>;
+    /** Bounded same-origin crawl when SEO discovery runs. Default 20, hard cap 50. */
+    maxPages?: number;
+    /** Run hreflang checks even when no alternate links were discovered. */
+    international?: boolean;
   };
   /**
    * Structural content QA. Does not fact-check business claims unless
@@ -800,6 +916,40 @@ export interface QaConfig {
   content?: {
     enabled?: boolean;
     expectedValues?: Array<{ claim: string; expected: string }>;
+  };
+  /**
+   * Opens each crawled page once and records JS console errors and HTTP 4xx/5xx
+   * responses. Set enabled false to skip `npm run test:console-network`.
+   */
+  consoleNetwork?: {
+    enabled?: boolean;
+    /** Pages beyond this count are NOT_RUN. Omit to check every crawled page. */
+    maxPages?: number;
+  };
+  /**
+   * Website Intelligence Engine — audits discovery artifacts, classifies pages,
+   * and plans existing-suite strategy. Does not crawl or execute suites.
+   * Omit or set enabled true to run `npm run intelligence` after inventory.
+   */
+  intelligence?: {
+    enabled?: boolean;
+  };
+  /**
+   * Bounded exploratory scenarios from observed discovery evidence.
+   * Written during coverage planning. Executed by tests/e2e/generated/exploratory-scenarios.spec.ts.
+   * Never promoted into hand-written regression specs. Not official item coverage.
+   */
+  exploration?: {
+    enabled?: boolean;
+    seed?: number;
+    maxScenarios?: number;
+    maxDepth?: number;
+    maxActions?: number;
+    maxDurationMs?: number;
+    /** Same locator may appear at most this many times in one sequence. */
+    maxRepeatPerLocator?: number;
+    /** Walk authenticated pages only when orchestration already ENABLED a session. */
+    allowAuthenticated?: boolean;
   };
   /**
    * Evidence-based failure classification. Omit or set enabled true to run

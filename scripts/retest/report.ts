@@ -3,6 +3,7 @@ import path from 'path';
 import { writeJson } from '../discovery/write-json';
 import { PATHS } from '../lib/paths';
 import { RETEST_LIFECYCLE_STAGES, type RetestSummary } from './types';
+import { buildDefectRecord, type DefectLifecycleRecord } from '../defects/lifecycle';
 
 function mdCell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
@@ -76,8 +77,39 @@ export function renderRetestMarkdown(summary: RetestSummary): string {
   ].join('\n');
 }
 
+export function defectRecordsFromRetest(summary: RetestSummary): DefectLifecycleRecord[] {
+  return summary.items.map((row) =>
+    buildDefectRecord({
+      defectId: `DEF-${row.originalFailureId}`,
+      testCaseId: row.testId,
+      attemptId: row.originalFailureId,
+      findingId: row.originalFailureId,
+      evidence: [
+        {
+          kind: 'original-analysis',
+          path: row.evidence.originalAnalysis || null,
+          availability: row.evidence.originalAnalysis ? 'captured' : 'not_captured',
+        },
+      ],
+      retestRunId: row.evidence.retestResultsPath || null,
+      retestResult: row.retestStatus,
+      owner: String(row.ownerClassification),
+      rootCauseCategory: String(row.ownerClassification),
+      probableCause: row.note,
+      signature: row.title,
+    })
+  );
+}
+
 export function writeRetestArtifacts(summary: RetestSummary): void {
   fs.mkdirSync(PATHS.reports.retest, { recursive: true });
+  fs.mkdirSync(path.join(PATHS.reports.root, 'defects'), { recursive: true });
+  writeJson(path.join(PATHS.reports.root, 'defects', 'lifecycle.json'), {
+    schema: 'defect-lifecycle/v1',
+    generatedAt: summary.generatedAt,
+    originalEvidencePreserved: true,
+    records: defectRecordsFromRetest(summary),
+  });
   writeJson(path.join(PATHS.reports.retest, 'summary.json'), summary);
   writeJson(path.join(PATHS.reports.retest, 'latest.json'), summary.section217);
   writeJson(path.join(PATHS.reports.retest, 'section-2.17.json'), summary.section217);

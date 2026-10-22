@@ -21,6 +21,8 @@ const PAGINATION_NOT_EXECUTED =
   'pagination control was discovered; page behavior was not executed';
 const NO_RESULTS_REASON = 'no-results behavior was not in discovery evidence';
 const NO_SEARCH_FIXTURE = 'no search fixture';
+const NO_LOCATOR_REASON =
+  'no stable locator candidate (id/name/aria-label/placeholder/testid/text)';
 const NO_ACCEPT_REASON = 'no accept list discovered';
 const SINGLE_PAGE_RECORDED = 'page count 1 was recorded';
 const SINGLE_NO_NEXT_PREV = 'single page has no next or previous';
@@ -71,6 +73,16 @@ export interface DynamicElementInput {
   accept?: string | null;
   /** Optional ARIA role when already stored on the element. */
   role?: string | null;
+  /** Primary locator from discovery. Fill rows stay unrunnable when this is absent. */
+  locator?: string | null;
+  /** HTML required state. Empty fills expect constraint invalid only when this is true. */
+  required?: boolean;
+  /**
+   * Why this element cannot be filled (hidden, ambiguous locator).
+   * Set by the scenario planner via the shared locator gate.
+   */
+  unrunnableStatus?: CheckStatus;
+  unrunnableReason?: string;
 }
 
 /**
@@ -153,6 +165,12 @@ function isSearchField(el: DynamicElementInput): boolean {
   const type = norm(el.type);
   const category = norm(el.category);
   return type === 'search-field' || category === 'search' || type === 'search';
+}
+
+function fillControl(el: DynamicElementInput): 'text' | 'select' {
+  const type = norm(el.type);
+  if (type === 'select' || type === 'dropdown' || type === 'listbox') return 'select';
+  return 'text';
 }
 
 function isFilterControl(el: DynamicElementInput, searchIds: Set<string>): boolean {
@@ -416,30 +434,47 @@ function buildSearchFilterPlans(
   const observeFill = (
     subcaseId: DynamicSubcaseId,
     titleSuffix: string,
-    targetElementId: string | undefined,
+    target: DynamicElementInput | undefined,
     note: string,
     relatedIds: string[]
   ): DynamicSubcasePlan => {
+    const title = `${screenId} — ${titleSuffix}`;
     if (!fillValue) {
       return {
         subcaseId,
         kind: 'valid-input',
-        title: `${screenId} — ${titleSuffix}`,
+        title,
         status: 'NOT_TESTED',
         action: 'none',
         reason: statusReason('NOT_TESTED', NO_SEARCH_FIXTURE),
-        targetElementId,
+        targetElementId: target?.elementId,
+      };
+    }
+    if (!target?.locator) {
+      const status = target?.unrunnableStatus ?? 'REQUIRES_CONFIGURATION';
+      return {
+        subcaseId,
+        kind: 'valid-input',
+        title,
+        status,
+        action: 'none',
+        reason:
+          target?.unrunnableReason ?? statusReason(status, NO_LOCATOR_REASON),
+        targetElementId: target?.elementId,
       };
     }
     return {
       subcaseId,
       kind: 'valid-input',
-      title: `${screenId} — ${titleSuffix}`,
+      title,
       status: 'PLANNED',
       action: 'fill-no-submit',
-      targetElementId,
+      targetElementId: target.elementId,
       expect: {
         fillValue,
+        locator: target.locator,
+        control: fillControl(target),
+        ...(target.required ? { required: true } : {}),
         note: `${note}; elements=${relatedIds.join(',')}`,
       },
     };
@@ -450,7 +485,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-search-only',
         'dynamic-search-only',
-        searchId,
+        search,
         'search only; form is not submitted',
         [searchId!, filterId!]
       )
@@ -459,7 +494,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-filter-only',
         'dynamic-filter-only',
-        filterId,
+        filter,
         'filter only; form is not submitted',
         [searchId!, filterId!]
       )
@@ -468,7 +503,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-search-and-filter',
         'dynamic-search-and-filter',
-        searchId,
+        search,
         'search and filter; form is not submitted',
         [searchId!, filterId!]
       )
@@ -477,7 +512,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-clear-search',
         'dynamic-clear-search',
-        searchId,
+        search,
         'clear search (empty fill); form is not submitted',
         [searchId!, filterId!]
       )
@@ -492,7 +527,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-clear-filter',
         'dynamic-clear-filter',
-        filterId,
+        filter,
         'clear filter; form is not submitted',
         [searchId!, filterId!]
       )
@@ -519,7 +554,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-filter-only',
         'dynamic-filter-only',
-        filterId,
+        filter,
         'filter only; form is not submitted',
         [filterId!]
       )
@@ -528,7 +563,7 @@ function buildSearchFilterPlans(
       observeFill(
         'dynamic-clear-filter',
         'dynamic-clear-filter',
-        filterId,
+        filter,
         'clear filter; form is not submitted',
         [filterId!]
       )
@@ -546,7 +581,7 @@ function buildSearchFilterPlans(
     observeFill(
       'dynamic-search-only',
       'dynamic-search-only',
-      searchId,
+      search,
       'search only; form is not submitted',
       [searchId!]
     )
@@ -555,7 +590,7 @@ function buildSearchFilterPlans(
     observeFill(
       'dynamic-clear-search',
       'dynamic-clear-search',
-      searchId,
+      search,
       'clear search (empty fill); form is not submitted',
       [searchId!]
     )

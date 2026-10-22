@@ -21,6 +21,8 @@ import {
 } from './auth-session';
 import { redirectChain } from './redirects';
 import { logWarn } from '../lib/logger';
+import { discoverPageAuthentication } from '../auth/discover-page-auth';
+import { tagPageInventoryAuthentication } from './authentication-scope';
 
 interface VisitResult {
   page: DiscoveredPage;
@@ -110,50 +112,62 @@ export async function crawl(seedUrl: string, options: CrawlOptions): Promise<Dis
 }
 
 async function runCrawl(browser: Browser, seedUrl: string, options: CrawlOptions): Promise<DiscoveryResult> {
-  const bootstrap = await browser.newContext();
+  const crawlMode = options.crawlMode ?? 'combined';
   let resolvedSeed = seedUrl;
   let auth: AuthAttempt = authWithoutCredentials(false);
-  let storageState: MemoryStorageState | undefined;
-  try {
-    const seedPage = await bootstrap.newPage();
+  let storageState = options.storageState as MemoryStorageState | undefined;
+
+  if (crawlMode === 'authenticated-only') {
+    resolvedSeed = options.landingUrl ?? seedUrl;
+    auth = authWithoutCredentials(Boolean(storageState));
+    if (!storageState) {
+      logWarn('Authenticated discovery pass has no storageState — continuing without session cookies');
+    }
+  } else {
+    const bootstrap = await browser.newContext();
     try {
+      const seedPage = await bootstrap.newPage();
       try {
-        await seedPage.goto(seedUrl, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS });
-        const current = seedPage.url();
-        if (current && current !== 'about:blank') resolvedSeed = current;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        logWarn(
-          `Seed page did not finish loading (${seedUrl}): ${message}. Discovery continues from the seed URL.`
-        );
-      }
-
-      await seedPage
-        .locator('h1, a[href], input, button')
-        .first()
-        .waitFor({ state: 'attached', timeout: 5000 })
-        .catch(() => undefined);
-
-      try {
-        const wall = await observeLoginWall(seedPage);
-        if (options.credentials) {
-          auth = await tryDiscoveryLogin(seedPage, options.credentials);
-        } else {
-          auth = authWithoutCredentials(wall.loginForm);
+        try {
+          await seedPage.goto(seedUrl, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS });
+          const current = seedPage.url();
+          if (current && current !== 'about:blank') resolvedSeed = current;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          logWarn(
+            `Seed page did not finish loading (${seedUrl}): ${message}. Discovery continues from the seed URL.`
+          );
         }
-        if (auth.succeeded) {
-          storageState = await bootstrap.storageState();
+
+        await seedPage
+          .locator('h1, a[href], input, button')
+          .first()
+          .waitFor({ state: 'attached', timeout: 5000 })
+          .catch(() => undefined);
+
+        try {
+          const wall = await observeLoginWall(seedPage);
+          if (crawlMode === 'public-only') {
+            auth = authWithoutCredentials(wall.loginForm);
+          } else if (options.credentials) {
+            auth = await tryDiscoveryLogin(seedPage, options.credentials);
+            if (auth.succeeded) {
+              storageState = await bootstrap.storageState();
+            }
+          } else {
+            auth = authWithoutCredentials(wall.loginForm);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          logWarn(`Seed login check failed (${seedUrl}): ${message}. Continuing unauthenticated.`);
+          auth = authWithoutCredentials(false);
         }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        logWarn(`Seed login check failed (${seedUrl}): ${message}. Continuing unauthenticated.`);
-        auth = authWithoutCredentials(false);
+      } finally {
+        await seedPage.close();
       }
     } finally {
-      await seedPage.close();
+      await bootstrap.close();
     }
-  } finally {
-    await bootstrap.close();
   }
 
   const anchor = resolveScopeAnchor(resolvedSeed, options.additionalHosts);
@@ -165,6 +179,15 @@ async function runCrawl(browser: Browser, seedUrl: string, options: CrawlOptions
   const sitemapUrls = options.useSitemap ? await fetchSitemapUrls(origin) : [];
 
   const visited = new Set<string>();
+  if (options.initialVisited) {
+    for (const raw of options.initialVisited) {
+      try {
+        visited.add(normalizeUrl(raw));
+      } catch {
+        visited.add(raw);
+      }
+    }
+  }
   const rawCandidates = new Set<string>();
   const skippedByScope: string[] = [];
   const skippedByExclude: string[] = [];
@@ -195,8 +218,12 @@ async function runCrawl(browser: Browser, seedUrl: string, options: CrawlOptions
     return normalized;
   };
 
-  let frontier = [admit(resolvedSeed), ...sitemapUrls.map(admit)].filter((url): url is string => Boolean(url));
-  if (auth.succeeded && auth.afterUrl) {
+  const seedCandidates =
+    crawlMode === 'authenticated-only'
+      ? [options.landingUrl ?? resolvedSeed, ...sitemapUrls]
+      : [resolvedSeed, ...sitemapUrls];
+  let frontier = seedCandidates.map(admit).filter((url): url is string => Boolean(url));
+  if (crawlMode === 'combined' && auth.succeeded && auth.afterUrl) {
     const landed = admit(auth.afterUrl);
     if (landed && !frontier.includes(landed)) frontier.push(landed);
   }
@@ -213,7 +240,9 @@ async function runCrawl(browser: Browser, seedUrl: string, options: CrawlOptions
       const context = await browser.newContext(storageState ? { storageState } : undefined);
       const page = await context.newPage();
       try {
-        return await visitPage(page, url, depth, options.safety, auth.succeeded);
+        const sessionActive =
+          crawlMode === 'authenticated-only' ? Boolean(storageState) : auth.succeeded && Boolean(storageState);
+        return await visitPage(page, url, depth, options.safety, sessionActive);
       } finally {
         await page.close();
         await context.close();
@@ -242,17 +271,24 @@ async function runCrawl(browser: Browser, seedUrl: string, options: CrawlOptions
     truncated = true;
   }
 
+  const inventoryPass: 'public' | 'authenticated' =
+    crawlMode === 'authenticated-only' ? 'authenticated' : 'public';
+  const taggedPages = pages.map((page) => tagPageInventoryAuthentication(page, inventoryPass));
+
   return {
     seedUrl: resolvedSeed,
     scopeHost: anchor.host,
     crawledAt: new Date().toISOString(),
-    pages,
+    pages: taggedPages,
     skippedByScope,
     skippedByExclude,
     pagesDiscoveredRaw: rawCandidates.size,
     pagesDiscoveredUnique: pages.length,
     truncated,
     auth,
+    authenticationDiscovery: pages
+      .map((page) => page.authDiscovery)
+      .filter((row): row is NonNullable<typeof row> => Boolean(row)),
   };
 }
 
@@ -393,6 +429,14 @@ async function visitPage(
     }
   }
 
+  const authDiscovery = await discoverPageAuthentication({
+    page,
+    pageUrl: finalUrl,
+    access: access ?? 'error',
+    authenticatedSession,
+    loadError: errorMessage,
+  });
+
   page.off('console', onConsole);
   page.off('requestfailed', onRequestFailed);
 
@@ -425,6 +469,7 @@ async function visitPage(
       gatedReason,
       navigationRegions,
       isAutoindex,
+      authDiscovery,
     },
     links,
   };

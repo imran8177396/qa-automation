@@ -13,6 +13,15 @@ import {
 import { buildMasterReportModel, type MasterReportModel } from '../lib/qa-report/master-report-model';
 import { generateMasterReportHtml } from '../lib/qa-report/master-report-html';
 import { writeReconciledOrchestratorSummary } from '../orchestrator/reconcile-orchestrator-summary';
+import { writePdfBesideHtml } from './write-report-pdf';
+import { readCanonicalStore, readCanonicalSummary } from '../core/results/persist';
+import { buildFindingsCatalog } from './findings-catalog';
+import { validateReportIntegrity } from './report-integrity';
+import { buildExecutiveReport, renderExecutiveReportHtml } from './executive-report';
+
+export const EXECUTIVE_QA_REPORT_HTML = 'EXECUTIVE-QA-REPORT.html';
+export const EXECUTIVE_QA_REPORT_JSON = 'EXECUTIVE-QA-REPORT.json';
+export const FINDINGS_JSON = 'FINDINGS.json';
 
 export interface GenerateMasterReportInput {
   identity?: ExecutionIdentity | null;
@@ -49,14 +58,45 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
     reportsRoot: input.reportsRoot ?? PATHS.reports.root,
     preferHistoryModules: input.preferHistoryModules,
   });
+  const reportsRoot = path.resolve(input.reportsRoot ?? PATHS.reports.root);
+  const canonical = readCanonicalStore(path.join(reportsRoot, 'orchestrator', 'canonical-results.json'));
+  const canonicalSummary = readCanonicalSummary(path.join(reportsRoot, 'orchestrator', 'canonical-summary.json'));
+  const catalog = buildFindingsCatalog(canonical);
+  const integrity = validateReportIntegrity({
+    catalog,
+    summaryByStatus: catalog.summary.byStatus,
+    publishedFindingIds: catalog.findings.map((row) => row.findingId),
+  });
+  if (!integrity.ok) {
+    throw new Error(`Report integrity failed: ${integrity.failures.join(' ')}`);
+  }
+  model.findingsCatalog = catalog;
+  const executive = buildExecutiveReport({
+    catalog,
+    metrics: null,
+    metricDisplays: canonicalSummary?.metrics
+      ? [
+          { id: 'productPassRate', display: canonicalSummary.metrics.productPassRate.display },
+          { id: 'productExecutionCoverage', display: canonicalSummary.metrics.productExecutionCoverage.display },
+          { id: 'requirementCoverage', display: canonicalSummary.metrics.requirementCoverage.display },
+          { id: 'environmentFailureRate', display: canonicalSummary.metrics.environmentFailureRate.display },
+          { id: 'flakyTestRate', display: canonicalSummary.metrics.flakyTestRate.display },
+        ]
+      : [],
+    limitations: [catalog.reason],
+  });
   const html = generateMasterReportHtml(model);
 
   const htmlPath = path.join(folderPath, MASTER_QA_REPORT_HTML);
   const jsonPath = path.join(folderPath, MASTER_QA_REPORT_JSON);
+  const findingsPath = path.join(folderPath, FINDINGS_JSON);
+  const executiveHtmlPath = path.join(folderPath, EXECUTIVE_QA_REPORT_HTML);
+  const executiveJsonPath = path.join(folderPath, EXECUTIVE_QA_REPORT_JSON);
   fs.writeFileSync(htmlPath, html, 'utf8');
   writeJson(jsonPath, model);
-
-  const reportsRoot = path.resolve(input.reportsRoot ?? PATHS.reports.root);
+  writeJson(findingsPath, catalog);
+  writeJson(executiveJsonPath, executive);
+  fs.writeFileSync(executiveHtmlPath, renderExecutiveReportHtml(executive), 'utf8');
   const isProjectRun =
     reportsRoot === path.resolve(PATHS.reports.root) ||
     path.resolve(folderPath).toLowerCase().startsWith(path.resolve(PATHS.reports.history).toLowerCase());
@@ -65,6 +105,9 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
     fs.mkdirSync(summaryDir, { recursive: true });
     fs.copyFileSync(htmlPath, path.join(summaryDir, MASTER_QA_REPORT_HTML));
     fs.copyFileSync(jsonPath, path.join(summaryDir, MASTER_QA_REPORT_JSON));
+    fs.copyFileSync(findingsPath, path.join(summaryDir, FINDINGS_JSON));
+    fs.copyFileSync(executiveHtmlPath, path.join(summaryDir, EXECUTIVE_QA_REPORT_HTML));
+    fs.copyFileSync(executiveJsonPath, path.join(summaryDir, EXECUTIVE_QA_REPORT_JSON));
   }
 
   if (identity) {
@@ -74,6 +117,9 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
         ...(readArchivedArtifacts(folderPath) ?? []),
         MASTER_QA_REPORT_HTML,
         MASTER_QA_REPORT_JSON,
+        FINDINGS_JSON,
+        EXECUTIVE_QA_REPORT_HTML,
+        EXECUTIVE_QA_REPORT_JSON,
       ].filter((row, index, all) => all.indexOf(row) === index),
       folderPath,
     });
@@ -106,7 +152,7 @@ function parseFolderArg(argv: string[]): { folderPath?: string; preferHistoryMod
   return { folderPath, preferHistoryModules };
 }
 
-export function main(argv: string[] = process.argv.slice(2)): GenerateMasterReportResult {
+export async function main(argv: string[] = process.argv.slice(2)): Promise<GenerateMasterReportResult> {
   logStep('Generating MASTER-QA-REPORT');
   const parsed = parseFolderArg(argv);
   const result = generateMasterQaReport({
@@ -115,15 +161,15 @@ export function main(argv: string[] = process.argv.slice(2)): GenerateMasterRepo
   });
   logSuccess(`MASTER-QA-REPORT.html: ${result.htmlPath}`);
   logSuccess(`MASTER-QA-REPORT.json: ${result.jsonPath}`);
+  await writePdfBesideHtml(result.htmlPath);
+  await writePdfBesideHtml(path.join(path.dirname(result.htmlPath), EXECUTIVE_QA_REPORT_HTML));
   return result;
 }
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (error) {
+  main().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     logError(message);
     process.exit(1);
-  }
+  });
 }

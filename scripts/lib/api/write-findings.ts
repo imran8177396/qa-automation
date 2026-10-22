@@ -26,7 +26,7 @@ export function renderApiFindingsMarkdown(
     `- Website: ${discovery.websiteUrl}`,
     `- Discovery inventory present: ${discovery.inventoryPresent ? 'yes' : 'no'}`,
     `- Observed xhr/fetch/websocket calls: ${discovery.observedCallCount}`,
-    `- Executed request source: qa.config.json postman.requests (not discovery, not invented Sauce Demo REST)`,
+    `- Executed request source: qa.config.json postman.requests (not discovery, not invented website REST)`,
     `- Authentication: ${artifact.auth.authentication}`,
     `- Authorization: ${artifact.auth.authorization}`,
     `- Auth reason: ${artifact.auth.reason}`,

@@ -7,6 +7,7 @@ import {
   CONTRACT_NAMED_STEPS,
   CONTRACT_STAGE_KEYS,
   ORCHESTRATOR_PHASE_NAMES,
+  PIPELINE_TAIL_STAGE_KEYS,
   POST_EXECUTION_STAGE_KEYS,
   contractKeysInOrder,
 } from './contract-flow';
@@ -16,7 +17,7 @@ import {
   buildOrchestratorPhasePlan,
   selectEnabledTestEngines,
 } from './phases';
-import { overallExitCode } from './spawn-stage';
+import { inferSkippedStatus, overallExitCode } from './spawn-stage';
 import { parseOrchestratorCli, resolveOrchestratorUrl, isLoopbackUrl } from './resolve-url';
 import type { TestsConfig } from '../types';
 import type { OrchestratorContext, StageResult } from './types';
@@ -72,7 +73,14 @@ describe('orchestrator stages', () => {
     assert.equal(stages.find((stage) => stage.key === 'e2e')?.phase, 'execution');
     assert.equal(stages.find((stage) => stage.key === 'discovery')?.orchestratorPhase, 'DISCOVER');
     assert.equal(stages.find((stage) => stage.key === 'inventory')?.orchestratorPhase, 'INVENTORY');
+    assert.equal(stages.find((stage) => stage.key === 'intelligence')?.script, 'scripts/run-intelligence.ts');
+    assert.equal(stages.find((stage) => stage.key === 'intelligence')?.phase, 'inventory');
+    assert.equal(stages.find((stage) => stage.key === 'intelligence')?.orchestratorPhase, 'PLAN');
     assert.equal(stages.find((stage) => stage.key === 'coverage-planning')?.orchestratorPhase, 'PLAN');
+    const intelligenceIdx = stages.findIndex((stage) => stage.key === 'intelligence');
+    const planningIdx = stages.findIndex((stage) => stage.key === 'coverage-planning');
+    const inventoryIdx = stages.findIndex((stage) => stage.key === 'inventory');
+    assert.ok(inventoryIdx > 0 && inventoryIdx < intelligenceIdx && intelligenceIdx < planningIdx);
     assert.equal(stages.find((stage) => stage.key === 'e2e')?.orchestratorPhase, 'EXECUTE');
     assert.equal(stages.find((stage) => stage.key === 'collect')?.orchestratorPhase, 'NORMALIZE RESULTS');
     assert.equal(stages.find((stage) => stage.key === 'coverage')?.orchestratorPhase, 'COVERAGE');
@@ -90,6 +98,8 @@ describe('orchestrator stages', () => {
       'playwright-reports',
       'report',
     ]);
+    assert.equal(PIPELINE_TAIL_STAGE_KEYS[0], 'collect');
+    assert.equal(PIPELINE_TAIL_STAGE_KEYS.at(-1), 'report');
     const coverageIdx = stages.findIndex((stage) => stage.key === 'coverage');
     const analyzeIdx = stages.findIndex((stage) => stage.key === 'analyze');
     const retestIdx = stages.findIndex((stage) => stage.key === 'retest');
@@ -194,7 +204,7 @@ describe('orchestrator stages', () => {
     assert.ok((responsive?.timeoutMs ?? 0) >= 60 * 60 * 1000);
   });
 
-  it('includes smoke, regression, and localization when enabled (26 stages with default opt-ins)', () => {
+  it('includes smoke, regression, and localization when enabled (28 stages with default opt-ins)', () => {
     const stages = buildStages({
       tests: fixtureTests({
         smoke: { enabled: true },
@@ -202,7 +212,7 @@ describe('orchestrator stages', () => {
         localization: { enabled: true, locales: ['en-US'], timezones: ['UTC'] },
       }),
     });
-    assert.equal(stages.length, 26);
+    assert.equal(stages.length, 28);
     assert.ok(stages.some((stage) => stage.key === 'smoke'));
     assert.ok(stages.some((stage) => stage.key === 'regression'));
     assert.ok(stages.some((stage) => stage.key === 'localization'));
@@ -227,6 +237,8 @@ describe('orchestrator stages', () => {
       securityEnabled: true,
       seoEnabled: true,
       contentEnabled: true,
+      consoleNetworkEnabled: true,
+      intelligenceEnabled: true,
       failureAnalysisEnabled: true,
       retestEnabled: true,
       reportEnabled: true,
@@ -240,9 +252,41 @@ describe('orchestrator stages', () => {
     const discovery = stages.find((stage) => stage.key === 'discovery');
     const inventory = stages.find((stage) => stage.key === 'inventory');
     const planning = stages.find((stage) => stage.key === 'coverage-planning');
+    const intelligence = stages.find((stage) => stage.key === 'intelligence');
     assert.match(discovery?.skip?.(ctx) ?? '', /discovery/i);
     assert.match(inventory?.skip?.(ctx) ?? '', /discovery/i);
     assert.match(planning?.skip?.(ctx) ?? '', /discovery/i);
+    assert.match(intelligence?.skip?.(ctx) ?? '', /discovery/i);
+  });
+
+  it('does not apply a leftover execution plan when intelligence is disabled', () => {
+    const ctx = {
+      discoveryEnabled: true,
+      dependenciesEnabled: true,
+      playwrightEnabled: true,
+      postmanEnabled: true,
+      jmeterEnabled: true,
+      securityEnabled: true,
+      seoEnabled: true,
+      contentEnabled: true,
+      consoleNetworkEnabled: true,
+      intelligenceEnabled: false,
+      failureAnalysisEnabled: true,
+      retestEnabled: true,
+      reportEnabled: true,
+      exhaustiveExecution: true,
+      url: 'http://127.0.0.1:4173/',
+      failFast: false,
+      extraArgs: [],
+    } satisfies OrchestratorContext;
+
+    const stages = buildStages({ tests: fixtureTests() });
+    const intelligence = stages.find((stage) => stage.key === 'intelligence');
+    const e2e = stages.find((stage) => stage.key === 'e2e');
+    const report = stages.find((stage) => stage.key === 'report');
+    assert.match(intelligence?.skip?.(ctx) ?? '', /intelligence\.enabled is false/);
+    assert.equal(e2e?.skip?.(ctx) ?? null, null);
+    assert.equal(report?.skip?.(ctx) ?? null, null);
   });
 });
 
@@ -289,6 +333,22 @@ describe('parseOrchestratorCli', () => {
     assert.equal(parsed.keepArtifacts, true);
     assert.equal(parsed.url, 'https://talkingmindz.com/');
     assert.deepEqual(parsed.extraArgs, []);
+  });
+
+  it('parses --url followed by a quoted website, the terminal form', () => {
+    const parsed = parseOrchestratorCli(['--url', 'https://your-site.com/', '--fail-fast']);
+    assert.equal(parsed.url, 'https://your-site.com/');
+    assert.equal(parsed.failFast, true);
+    assert.deepEqual(parsed.extraArgs, []);
+  });
+});
+
+describe('inferSkippedStatus', () => {
+  it('records prerequisite failures as BLOCKED and applicability as NOT_EXECUTED', () => {
+    assert.equal(inferSkippedStatus('BLOCKED — documented API URL is missing'), 'BLOCKED');
+    assert.equal(inferSkippedStatus('REQUIRES_CONFIGURATION — credentials missing'), 'REQUIRES_CONFIGURATION');
+    assert.equal(inferSkippedStatus('NOT_APPLICABLE — no observed API calls'), 'NOT_EXECUTED');
+    assert.equal(inferSkippedStatus('playwright.enabled is false'), 'NOT_EXECUTED');
   });
 });
 

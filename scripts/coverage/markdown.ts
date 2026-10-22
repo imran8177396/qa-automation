@@ -1,6 +1,7 @@
 import { REQUIRED_TRACKED_TYPES, displayCoverageStatus } from './project-status';
 import { percent } from './status';
 import type { AssignedScenario, CoverageReport, CoverageRecord, CoverageStatus } from './types';
+import { renderAuthenticationCoverageSection } from './authentication-coverage-markdown';
 
 function formatCoveragePct(value: number | null | undefined): string {
   return value == null ? 'n/a (not measured)' : `${value}%`;
@@ -45,6 +46,7 @@ export function renderTestInventory(report: CoverageReport): string {
     'Coverage is covered (TESTED + FAILED) ÷ testable. A FAILED item still counts as covered. Pass rate is not coverage.',
     'NOT_DISCOVERED categories (tables, dropdowns, …) are listed as NOT APPLICABLE with reason “not observed in discovery” — they are not invented product rows.',
     '',
+    renderAuthenticationCoverageSection(report.authenticationCoverage),
   ];
 
   const kinds = [...new Set(report.items.map((item) => item.kind))];
@@ -86,6 +88,7 @@ export function renderCoverageMatrix(report: CoverageReport): string {
     `- Discovery seed: ${report.seedUrl ?? 'not available'}`,
     `- Playwright baseURL: ${report.playwrightBaseUrl}`,
     '',
+    renderAuthenticationCoverageSection(report.authenticationCoverage),
     '## Headline',
     '',
     table(
@@ -107,7 +110,7 @@ export function renderCoverageMatrix(report: CoverageReport): string {
         ['Scenario coverage (tested ÷ executable)', formatPercent(t.scenarioCoveragePercent)],
         ['Executions passed', t.passedExecutions],
         ['Executions failed', t.failedExecutions],
-        ['Pass rate (not coverage)', t.passRatePercent == null ? 'no executions' : formatPercent(t.passRatePercent)],
+        ['Inventory executions passed / executed (not coverage, not the pass rate)', t.passRatePercent == null ? 'no executions' : formatPercent(t.passRatePercent)],
       ]
     ),
     '',
@@ -310,7 +313,22 @@ export function renderUncovered(report: CoverageReport): string {
     `- Generated at: ${report.generatedAt}`,
     `- Items not TESTED: ${listed.length} (UNCOVERED ${report.totals.uncoveredItems}; others are FAILED / BLOCKED / SKIPPED WITH REASON / NOT APPLICABLE / UNTESTABLE)`,
     '',
+    renderAuthenticationCoverageSection(report.authenticationCoverage),
   ];
+
+  const auth = report.authenticationCoverage;
+  if (auth?.hasResidualGaps) {
+    lines.push(
+      '## Authentication gaps',
+      '',
+      'Protected or authentication checkpoints remain BLOCKED, UNTESTED, UNKNOWN, or FAIL. These are not counted as PASS and do not increase item coverage.',
+      '',
+      ...auth.checkpoints
+        .filter((row) => ['BLOCKED', 'UNTESTED', 'UNKNOWN', 'FAIL'].includes(row.status))
+        .map((row) => `- **${row.label}** (${row.status}): ${row.reason}`),
+      ''
+    );
+  }
 
   if (listed.length === 0) {
     lines.push('Every inventory item is TESTED. This can only happen when every item has passing execution evidence.');

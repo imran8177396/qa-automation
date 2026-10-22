@@ -26,7 +26,7 @@ describe('correlation applicability', () => {
     assert.equal(result.discoveredNetwork.status, 'NOT_APPLICABLE');
     assert.equal(result.fixtureSelfCheck.status, 'NOT_APPLICABLE');
     assert.equal(result.fixtureSelfCheck.pair.id, FIXTURE_SELF_CHECK_ID);
-    assert.match(result.fixtureSelfCheck.reason, /not Sauce Demo coverage/i);
+    assert.match(result.fixtureSelfCheck.reason, /not product-origin coverage/i);
   });
 
   it('marks observed XHR without a documented pair as REQUIRES_CONFIGURATION', () => {

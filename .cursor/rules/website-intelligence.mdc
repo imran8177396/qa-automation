@@ -1,0 +1,38 @@
+---
+description: Five-layer QA decision rule — type, capabilities, prerequisites, safety, evidence
+globs: scripts/intelligence/**,scripts/orchestrator/**,scripts/core/safety-policy.ts,scripts/lib/qa-report/master-report-intelligence.ts
+alwaysApply: false
+---
+
+# Website intelligence decision rule
+
+Website classification determines which tests are **relevant**; discovered capabilities determine which tests are **applicable**; prerequisites determine whether they **can run**; safety policies determine whether they are **permitted**; actual evidence determines the **result**.
+
+Code source of truth: `scripts/intelligence/decision-policy.ts` (`QA_DECISION_POLICY`).
+
+## Enforce in classifier, planner, and orchestrator
+
+1. **Relevant (classification)** — type suggests modules. It does not start suites and is not a PASS.
+2. **Applicable (capabilities)** — OBSERVED features apply a module even when the primary type does not match. NOT_FOUND / missing features keep it NOT_APPLICABLE or NOT_TESTED. Type alone never applies payments, orders, or reservations.
+3. **Runnable (prerequisites)** — missing URL, API host, credentials, or documented workflows → REQUIRES_CONFIGURATION or BLOCKED with a reason. Missing credentials must not block public-page tests.
+4. **Permitted (safety)** — no live purchase, payment, reservation, or heavy JMeter without explicit authorization and a safe/sandbox plan. `scripts/core/safety-policy.ts` stays in force.
+5. **Result (evidence)** — SELECTED means planned. PASS/FAIL only from an executed stage. Skipped, blocked, and unknown are never PASS.
+
+## Required examples
+
+```ts
+// ❌ BAD — ecommerce type runs payment tests
+// ECOMMERCE + no payment_processing_active OBSERVED + no sandbox/authorization → payment-sandbox SELECTED
+
+// ✅ GOOD
+// ECOMMERCE without OBSERVED payment integration → payment-sandbox NOT_APPLICABLE or NOT_TESTED
+// ECOMMERCE + OBSERVED payment but no authorization → BLOCKED (safety)
+
+// ❌ BAD — corporate type skips a discovered portal
+// CORPORATE_INFORMATIONAL + OBSERVED login_form → authentication NOT_APPLICABLE
+
+// ✅ GOOD
+// CORPORATE_INFORMATIONAL + OBSERVED login / dashboard → authentication and portal modules stay applicable
+```
+
+Do not rewrite the orchestrator. Same `npm run qa:all -- --url` command. Intelligence PASS is not a website PASS.

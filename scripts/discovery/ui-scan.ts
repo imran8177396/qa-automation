@@ -7,6 +7,7 @@ import {
   type ElementKind,
   type LocatorStrategy,
 } from './element-kind';
+import type { InventoryAuthenticationScope } from './authentication-scope';
 
 export interface UiElementRecord {
   page: string;
@@ -68,6 +69,8 @@ export interface UiElementRecord {
   chartCandidate?: boolean;
   /** SCREEN-NNN when attached via attachElementsToScreens. */
   screenId?: string;
+  /** Authentication scope when the element was scanned (PUBLIC / AUTHENTICATED / UNKNOWN). */
+  authentication?: InventoryAuthenticationScope;
 }
 
 /** Per-screen element group — every real screen id appears, even with an empty list. */
@@ -189,7 +192,12 @@ function isInteractive(category: DiscoveryCategory): boolean {
   ].includes(category);
 }
 
-function toRecord(raw: RawUiElement, pageUrl: string, index: number): UiElementRecord {
+function toRecord(
+  raw: RawUiElement,
+  pageUrl: string,
+  index: number,
+  authentication?: InventoryAuthenticationScope
+): UiElementRecord {
   const locators = buildLocatorCandidates(raw);
   const flags = { required: raw.required, isSubmit: raw.isSubmit, interactive: isInteractive(raw.category) };
   const accessibleName =
@@ -241,13 +249,14 @@ function toRecord(raw: RawUiElement, pageUrl: string, index: number): UiElementR
       : undefined,
     insideOverlay: Boolean(raw.insideOverlay),
     chartCandidate: Boolean(raw.chartCandidate),
+    authentication,
   };
 }
 
 export async function scanPageUi(
   page: Page,
   pageUrl: string,
-  options: { testIdAttributes?: string[] } = {}
+  options: { testIdAttributes?: string[]; authentication?: InventoryAuthenticationScope } = {}
 ): Promise<UiElementRecord[]> {
   await page
     .locator('body')
@@ -267,7 +276,7 @@ export async function scanPageUi(
   const raw = (await page.evaluate(script)) as RawUiElement[];
 
   return raw.slice(0, MAX_ELEMENTS_PER_PAGE).map((item, index) =>
-    toRecord(item as RawUiElement, pageUrl, index)
+    toRecord(item as RawUiElement, pageUrl, index, options.authentication)
   );
 }
 

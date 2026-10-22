@@ -178,6 +178,7 @@ describe('websiteTargetEnv', () => {
       ['--headed', '--approve-baseline-update']
     );
     assert.deepEqual(stripWebsiteTargetArgs(['https://example.test/', '--debug']), ['--debug']);
+    assert.deepEqual(stripWebsiteTargetArgs(['--url', 'https://your-site.com/', '--headed']), ['--headed']);
   });
 
   it('sets both QA_WEBSITE_URL and QA_PLAYWRIGHT_BASE_URL from the resolved URL', () => {

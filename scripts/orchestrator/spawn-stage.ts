@@ -41,14 +41,23 @@ export function killProcessTree(pid: number): void {
   }
 }
 
+/** Plan/prerequisite skips prefix BLOCKED or REQUIRES_CONFIGURATION so the status is not a silent NOT_EXECUTED. */
+export function inferSkippedStatus(reason: string): StageResult['status'] {
+  const text = reason.trim();
+  if (text.startsWith('BLOCKED')) return 'BLOCKED';
+  if (text.startsWith('REQUIRES_CONFIGURATION')) return 'REQUIRES_CONFIGURATION';
+  return 'NOT_EXECUTED';
+}
+
 export function skippedResult(stage: StageDefinition, reason: string): StageResult {
   const now = stamp();
-  logWarn(`Stage ${stage.id} ${stage.name} NOT_EXECUTED — ${reason}`);
+  const status = inferSkippedStatus(reason);
+  logWarn(`Stage ${stage.id} ${stage.name} ${status} — ${reason}`);
   return {
     id: stage.id,
     key: stage.key,
     name: stage.name,
-    status: 'NOT_EXECUTED',
+    status,
     exitCode: null,
     startedAt: now,
     finishedAt: now,

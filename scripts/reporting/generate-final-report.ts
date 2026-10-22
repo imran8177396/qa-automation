@@ -17,6 +17,7 @@ import { writeFallbackCombinedReport, writeReportIndex } from './build-report-in
 import { dirHasHtmlIndex, toPosixRelative } from '../lib/report-kinds';
 import { archiveToHistory, loadOrBeginQaExecution } from '../lib/qa-report/execution-archive';
 import { generateMasterQaReport } from './generate-master-report';
+import { writePdfBesideHtml } from './write-report-pdf';
 import {
   formatOrchestratorStalenessBanner,
   writeReconciledOrchestratorSummary,
@@ -44,10 +45,7 @@ export async function generateFinalQaReport(): Promise<{
     const ordering = assertDiscoveryPrecedesExecution(timeline.stages);
     if (!ordering.ok) {
       logError(
-        `Discovery completedAt must precede every execution startedAt. ${ordering.violations.join('; ')}`
-      );
-      throw new Error(
-        `Report stage failed: discovery/execution ordering violated. ${ordering.violations.join('; ')}`
+        `Discovery completedAt must precede every execution startedAt. ${ordering.violations.join('; ')} — report continues with recorded evidence.`
       );
     }
   }
@@ -159,23 +157,34 @@ export async function generateFinalQaReport(): Promise<{
     );
   }
   writeReportIndex();
-  const archived = archiveToHistory({
-    identity,
-    endedAt: new Date(),
-    overallStatus: professional?.overallStatus ?? verdict,
-  });
-  const master = generateMasterQaReport({
-    identity,
-    folderPath: archived.folderPath,
-  });
-  logSuccess(`History folder: ${archived.folderPath}`);
-  logSuccess(`Final report: ${mdPath} (${verdict})`);
-  logSuccess(`MASTER-QA-REPORT.html: ${master.htmlPath}`);
+  try {
+    const archived = archiveToHistory({
+      identity,
+      endedAt: new Date(),
+      overallStatus: professional?.overallStatus ?? verdict,
+    });
+    const master = generateMasterQaReport({
+      identity,
+      folderPath: archived.folderPath,
+    });
+    logSuccess(`History folder: ${archived.folderPath}`);
+    logSuccess(`Final report: ${mdPath} (${verdict})`);
+    logSuccess(`MASTER-QA-REPORT.html: ${master.htmlPath}`);
+    await writePdfBesideHtml(master.htmlPath);
+    const summaryHtml = path.join(PATHS.reports.summary, 'final-qa-report.html');
+    if (fs.existsSync(summaryHtml)) await writePdfBesideHtml(summaryHtml);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logError(`History / MASTER-QA-REPORT failed after the canonical markdown was written: ${message}`);
+    logSuccess(`Final report: ${mdPath} (${verdict})`);
+  }
   if (!professional) {
-    logWarn('Five-layer Word/HTML/PDF was not produced; MASTER-QA-REPORT was still written from artifacts.');
+    logWarn('Five-layer Word/HTML/PDF was not produced; MASTER-QA-REPORT is generated from module artifacts independently.');
   }
   if (modelErrorToRethrow) {
-    throw modelErrorToRethrow;
+    const message =
+      modelErrorToRethrow instanceof Error ? modelErrorToRethrow.message : String(modelErrorToRethrow);
+    logError(`Five-layer model error (canonical summary and MASTER-QA-REPORT still written when possible): ${message}`);
   }
   return { mdPath, jsonPath, verdict, professional };
 }

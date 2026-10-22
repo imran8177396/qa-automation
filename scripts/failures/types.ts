@@ -1,4 +1,5 @@
 import { NOT_AVAILABLE } from '../lib/suite-origin';
+import type { ExecutionFailureCategory } from './execution-category';
 
 export const FAILURE_CLASSES = [
   'ASSERTION_FAILURE',
@@ -137,6 +138,11 @@ export interface ClassifiedFailure {
   rationale: string;
   evidence: FailureEvidence;
   originalStatus?: 'FAIL';
+  /** Step-level category. Does not replace `classification`. */
+  executionCategory?: ExecutionFailureCategory;
+  timeoutOperation?: string | null;
+  /** Infrastructure failures that may be retried. Assertion and product failures are never retryable. */
+  retryableInfrastructure?: boolean;
 }
 
 export interface FailureAnalysisFinding {

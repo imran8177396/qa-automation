@@ -18,6 +18,7 @@ import {
   resolvePlaywrightSuiteNameFromEnv,
 } from './scripts/lib/playwright-suites';
 import { accessibilityGlobalTimeoutMs, activePlaywrightLimits } from './scripts/orchestrator/fast-mode';
+import { playwrightSessionUseOptions } from './scripts/lib/playwright-session-use';
 
 const rootDir = __dirname;
 const generatedEnvPath = path.join(rootDir, 'config', 'generated.env');
@@ -33,6 +34,12 @@ const config = loadConfig();
  * the 60-minute stage cap killed the process. `--fast` uses the shorter limits
  * in scripts/orchestrator/fast-mode.ts.
  */
+const resolvedBaseUrl = resolveConfiguredPlaywrightBaseUrl({
+  capturedEnvUrl: capturedUrls.capturedEnvUrl,
+  capturedWebsiteUrl: capturedUrls.capturedWebsiteUrl,
+  configBaseUrl: configFallbackPlaywrightBaseUrl(config),
+});
+
 const limits = activePlaywrightLimits({
   testTimeoutMs: 120_000,
   expectTimeoutMs: 20_000,
@@ -59,11 +66,8 @@ export default defineConfig({
     ['allure-playwright', playwrightAllureReporterConfig(suiteName)],
   ],
   use: {
-    baseURL: resolveConfiguredPlaywrightBaseUrl({
-      capturedEnvUrl: capturedUrls.capturedEnvUrl,
-      capturedWebsiteUrl: capturedUrls.capturedWebsiteUrl,
-      configBaseUrl: configFallbackPlaywrightBaseUrl(config),
-    }),
+    baseURL: resolvedBaseUrl,
+    ...playwrightSessionUseOptions(resolvedBaseUrl),
     headless: getEnv('QA_PLAYWRIGHT_HEADLESS', 'true') === 'true',
     testIdAttribute: config.playwright.testIdAttribute ?? 'data-testid',
     ...PLAYWRIGHT_FAILURE_ARTIFACTS,

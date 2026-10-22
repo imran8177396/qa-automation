@@ -1,6 +1,7 @@
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
 import { rowsOrUnavailable } from './empty-table';
 import type { MasterReportModel, MasterReportSection, MasterTable } from './master-report-model';
+import { renderFindingsSection } from '../../reporting/findings-html';
 import {
   displaySectionStatus,
   kpiCardValue,
@@ -180,11 +181,11 @@ function renderExecutive(section: MasterReportSection, model: MasterReportModel)
     ['Total Tests', kpiCardValue(kpis.totalTests)],
     ['Executed', kpiCardValue(kpis.executed)],
     ['Passed', kpiCardValue(kpis.passed), 'tone-pass'],
-    ['Failed', kpiCardValue(kpis.failed), 'tone-fail'],
+    ['Failed (product)', kpiCardValue(kpis.failed), 'tone-fail'],
     ['Blocked', kpiCardValue(kpis.blocked), 'tone-blocked'],
     ['Not Tested', kpiCardValue(kpis.notTested), 'tone-not-tested'],
     ['Coverage', kpiCardValue(kpis.coveragePercent, '%')],
-    ['Pass Rate', kpiCardValue(kpis.passRatePercent, '%')],
+    ['Pass Rate', kpis.passRateLabel ?? kpiCardValue(kpis.passRatePercent, '%')],
   ] as Array<[string, string, string?]>;
   const blockers = release.blockers.length
     ? `<ul>${release.blockers.map((row) => `<li><strong>${escapeHtml(row.area)}</strong> — ${escapeHtml(row.detail)}</li>`).join('')}</ul>`
@@ -287,11 +288,117 @@ function renderAssessment(section: MasterReportSection, model: MasterReportModel
   `;
 }
 
+function renderIntelligence(section: MasterReportSection): string {
+  if (!section.subsections || section.subsections.length === 0) return renderDomainOrStandard(section);
+  const blocks = section.subsections
+    .map((sub, index) => {
+      const body = [
+        renderParagraphs(sub.paragraphs),
+        renderMetrics({ ...section, fields: sub.fields }),
+        sub.tables.map(renderTable).join(''),
+        renderLists(sub.lists),
+      ].join('');
+      return `<section class="intel-sub" id="intel-${escapeHtml(sub.id)}">
+        <div class="section-head">
+          <h3>${index + 1}. ${escapeHtml(sub.title)}</h3>
+          ${statusBadge(sub.status)}
+        </div>
+        ${body}
+      </section>`;
+    })
+    .join('\n');
+  return `
+    <section class="report-section kind-${escapeHtml(section.kind)}" id="${escapeHtml(section.id)}">
+      <div class="section-head">
+        <h2>${escapeHtml(section.heading)}</h2>
+        ${statusBadge(section.status)}
+      </div>
+      <div class="status-panel ${toneClass(section.status)}">STATUS: ${escapeHtml(section.displayStatus || displaySectionStatus(section.status))}</div>
+      ${section.summaryText ? `<p>${escapeHtml(section.summaryText)}</p>` : ''}
+      ${renderMetrics(section)}
+      ${renderParagraphs(section.paragraphs)}
+      ${blocks}
+      ${renderEvidence(section)}
+      ${subsection('Limitations', renderLists(section.limitations))}
+    </section>
+  `;
+}
+
+function renderAuthentication(section: MasterReportSection): string {
+  if (!section.subsections || section.subsections.length === 0) return renderDomainOrStandard(section);
+  const blocks = section.subsections
+    .map((sub, index) => {
+      const body = [
+        renderParagraphs(sub.paragraphs),
+        renderMetrics({ ...section, fields: sub.fields }),
+        sub.tables.map(renderTable).join(''),
+        renderLists(sub.lists),
+      ].join('');
+      return `<section class="auth-sub" id="auth-${escapeHtml(sub.id)}">
+        <div class="section-head">
+          <h3>${index + 1}. ${escapeHtml(sub.title)}</h3>
+          ${statusBadge(sub.status)}
+        </div>
+        ${body}
+      </section>`;
+    })
+    .join('\n');
+  return `
+    <section class="report-section kind-${escapeHtml(section.kind)}" id="${escapeHtml(section.id)}">
+      <div class="section-head">
+        <h2>${escapeHtml(section.heading)}</h2>
+        ${statusBadge(section.status)}
+      </div>
+      ${section.summaryText ? `<p class="auth-summary">${escapeHtml(section.summaryText)}</p>` : ''}
+      ${renderMetrics(section)}
+      ${renderParagraphs(section.paragraphs)}
+      ${renderLists(section.limitations.length ? section.limitations : [])}
+      ${blocks}
+    </section>
+  `;
+}
+
+function renderSeo(section: MasterReportSection): string {
+  if (!section.subsections || section.subsections.length === 0) return renderDomainOrStandard(section);
+  const blocks = section.subsections
+    .map((sub, index) => {
+      const body = [
+        renderParagraphs(sub.paragraphs),
+        renderMetrics({ ...section, fields: sub.fields }),
+        sub.tables.map(renderTable).join(''),
+        renderLists(sub.lists),
+      ].join('');
+      return `<section class="seo-sub" id="seo-${escapeHtml(sub.id)}">
+        <div class="section-head">
+          <h3>${index + 1}. ${escapeHtml(sub.title)}</h3>
+          ${statusBadge(sub.status)}
+        </div>
+        ${body}
+      </section>`;
+    })
+    .join('\n');
+  return `
+    <section class="report-section kind-${escapeHtml(section.kind)}" id="${escapeHtml(section.id)}">
+      <div class="section-head">
+        <h2>${escapeHtml(section.heading)}</h2>
+        ${statusBadge(section.status)}
+      </div>
+      <div class="status-panel ${toneClass(section.status)}">STATUS: ${escapeHtml(section.displayStatus || displaySectionStatus(section.status))}</div>
+      ${section.summaryText ? `<p>${escapeHtml(section.summaryText)}</p>` : ''}
+      ${renderMetrics(section)}
+      ${blocks}
+    </section>
+  `;
+}
+
 function renderSection(section: MasterReportSection, model: MasterReportModel): string {
   if (section.id === 'executive-summary') return renderExecutive(section, model);
   if (section.id === 'coverage') return renderCoverageVisual(section, model);
   if (section.id === 'failure-analysis') return renderFailureAnalysis(section, model);
   if (section.id === 'release-quality-assessment') return renderAssessment(section, model);
+  if (section.id === 'seo-qa') return renderSeo(section);
+  if (section.id === 'authentication') return renderAuthentication(section);
+  if (section.id === 'website-intelligence') return renderIntelligence(section);
   return renderDomainOrStandard(section);
 }
 
@@ -397,11 +504,11 @@ export function generateMasterReportHtml(model: MasterReportModel): string {
     .dist-count { text-align: right; font-weight: 700; }
     .report-section { margin-top: 2.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
     .section-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .6rem; }
-    .table-wrap { overflow-x: auto; margin: .7rem 0 1.1rem; }
-    table { width: 100%; border-collapse: collapse; font-size: .9rem; table-layout: auto; }
-    caption { text-align: left; font-weight: 700; color: var(--navy); padding-bottom: .35rem; }
-    th, td { border: 1px solid var(--line); padding: .45rem .6rem; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
-    th { background: #e8eef7; color: var(--navy); }
+    .table-wrap { overflow-x: auto; margin: .7rem 0 1.1rem; max-width: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: .75rem; table-layout: auto; }
+    caption { text-align: left; font-weight: 700; color: var(--navy); padding-bottom: .35rem; font-size: .8rem; }
+    th, td { border: 1px solid var(--line); padding: .28rem .4rem; vertical-align: top; text-align: left; white-space: normal; overflow-wrap: break-word; word-break: normal; line-height: 1.35; }
+    th { background: #e8eef7; color: var(--navy); font-size: .72rem; }
     td.tone-pass, td.tone-fail, td.tone-blocked, td.tone-not-tested { font-weight: 700; }
     .muted, .empty-state { color: var(--muted); }
     .toc ol, .toc ul { padding-left: 1.2rem; }
@@ -429,6 +536,7 @@ export function generateMasterReportHtml(model: MasterReportModel): string {
     ${model.allure.available ? `<p>Allure (supporting): <a href="${escapeHtml(model.allure.href)}">${escapeHtml(model.allure.href)}</a></p>` : ''}
     ${renderToc(model)}
     ${model.sections.map((section) => renderSection(section, model)).join('\n')}
+    ${model.findingsCatalog ? renderFindingsSection(model.findingsCatalog) : ''}
   </div></div>
 </body>
 </html>
