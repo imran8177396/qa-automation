@@ -10,6 +10,7 @@ import { resolveDiscoverUrl } from './discovery/cli';
 import { runPageDiscovery } from './discovery/run-discover';
 import { renderSeoFindingsMarkdown, tallySeoFindings } from './seo/findings';
 import { runProfessionalSeo, writeProfessionalSeoArtifacts } from './seo/engine';
+import { dedupeSeoFindings } from './seo/dedupe-findings';
 import type { SeoSuiteSummary } from './seo/types';
 import { SEO_DISCLAIMER, SEO_LIMITATIONS } from './seo/types';
 
@@ -144,7 +145,8 @@ async function main(): Promise<void> {
   });
   writeProfessionalSeoArtifacts(result, PATHS.reports.seo);
 
-  const counts = tallySeoFindings(result.findings);
+  const { findings, rawFindingCount, uniqueFindingCount } = dedupeSeoFindings(result.findings);
+  const counts = tallySeoFindings(findings);
   const summary: SeoSuiteSummary = {
     generatedAt: result.generatedAt,
     target: result.target,
@@ -156,10 +158,10 @@ async function main(): Promise<void> {
     notTestedCount: counts.notTestedCount,
     blockedCount: counts.blockedCount,
     pagesAnalyzed: result.pagesAnalyzed,
-    rawFindingCount: result.findings.length,
-    uniqueFindingCount: result.findings.length,
+    rawFindingCount,
+    uniqueFindingCount,
     bySeverity: counts.bySeverity,
-    findings: result.findings,
+    findings,
     disclaimer: result.disclaimer,
     limitations: result.limitations,
     coveragePercent: result.coverage.percent,

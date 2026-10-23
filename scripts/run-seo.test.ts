@@ -9,8 +9,8 @@ test('run-seo writes results.json with the same unique findings as summary', () 
   assert.match(source, /writeJson\(path\.join\(PATHS\.reports\.seo, 'summary\.json'\), summary\)/);
   assert.match(source, /rawFindingCount/);
   assert.match(source, /uniqueFindingCount/);
-  assert.match(source, /collectSeoFindings/);
-  assert.match(source, /collectSeoSuiteFindings/);
+  assert.match(source, /dedupeSeoFindings/);
+  assert.match(source, /runProfessionalSeo/);
   assert.match(source, /findings\.md/);
 });
 
