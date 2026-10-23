@@ -38,7 +38,7 @@ const resolvedBaseUrl = resolveConfiguredPlaywrightBaseUrl({
 });
 
 const limits = activePlaywrightLimits({
-  testTimeoutMs: 120_000,
+  testTimeoutMs: 45_000,
   expectTimeoutMs: 20_000,
   actionTimeoutMs: 20_000,
   navigationTimeoutMs: 45_000,
