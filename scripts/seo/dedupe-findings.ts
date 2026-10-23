@@ -14,11 +14,14 @@ export interface DedupedSeoFindings {
   uniqueFindingCount: number;
 }
 
-/** Dedupe key: (rule, severity, normalizedUrl, detail). */
-export function seoFindingDedupeKey(finding: Pick<SeoFinding, 'rule' | 'severity' | 'page' | 'detail'>): string {
+/** Dedupe key: (rule, severity, status, normalizedUrl, detail). */
+export function seoFindingDedupeKey(
+  finding: Pick<SeoFinding, 'rule' | 'severity' | 'status' | 'page' | 'detail'>
+): string {
   return JSON.stringify({
     rule: finding.rule,
     severity: finding.severity,
+    status: finding.status,
     normalizedUrl: normalizeFindingUrl(finding.page),
     detail: finding.detail,
   });

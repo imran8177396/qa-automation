@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectSeoFindings, seoFindingDedupeKey } from './dedupe-findings';
+import { collectSeoFindings, dedupeSeoFindings, seoFindingDedupeKey } from './dedupe-findings';
 import { normalizeFindingUrl } from '../lib/normalize-finding-url';
 import type { SeoFinding } from './types';
 
@@ -44,6 +44,24 @@ test('collectSeoFindings() keeps distinct findings as separate rows', () => {
   assert.equal(result.rawFindingCount, 2);
   assert.equal(result.uniqueFindingCount, 2);
   assert.equal(result.findings.length, 2);
+});
+
+test('dedupeSeoFindings() never merges a PASS into a FAIL, but merges identical FAILs', () => {
+  const mixed = dedupeSeoFindings([
+    finding({ id: 'SEO-0001', status: 'PASS' }),
+    finding({ id: 'SEO-0002', status: 'FAIL' }),
+  ]);
+  assert.equal(mixed.rawFindingCount, 2);
+  assert.equal(mixed.uniqueFindingCount, 2);
+  assert.deepEqual(mixed.findings.map((row) => row.status).sort(), ['FAIL', 'PASS']);
+
+  const twins = dedupeSeoFindings([
+    finding({ id: 'SEO-0003', status: 'FAIL' }),
+    finding({ id: 'SEO-0004', status: 'FAIL' }),
+  ]);
+  assert.equal(twins.rawFindingCount, 2);
+  assert.equal(twins.uniqueFindingCount, 1);
+  assert.equal(twins.findings[0].status, 'FAIL');
 });
 
 test('normalizeFindingUrl() lowercases and strips a trailing slash', () => {
