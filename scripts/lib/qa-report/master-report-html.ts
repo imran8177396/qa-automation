@@ -132,13 +132,14 @@ function distributionBars(summary: MasterNormalizedSummary): string {
   const rows = summary.failureDistribution;
   if (rows.length === 0) return '';
   const max = Math.max(...rows.map((row) => row.count), 1);
-  return `<div class="dist">
+  return `<p class="dist-caption">Defects by failure class — grouped by root cause</p>
+  <div class="dist">
     ${rows
       .map(
         (row) => `<div class="dist-row">
           <span class="dist-label">${escapeHtml(row.category)}</span>
           <span class="dist-bar"><span style="width:${(row.count / max) * 100}%"></span></span>
-          <span class="dist-count">${row.count}</span>
+          <span class="dist-count">${row.count} defect(s) · ${row.rawCount} raw row(s)</span>
         </div>`
       )
       .join('')}
@@ -498,7 +499,8 @@ export function generateMasterReportHtml(model: MasterReportModel): string {
     .progress-track { flex: 1; height: 10px; background: var(--neutral-bg); border-radius: 999px; overflow: hidden; }
     .progress-fill { height: 100%; background: var(--navy); }
     .dist { display: grid; gap: .4rem; margin: .75rem 0 1rem; }
-    .dist-row { display: grid; grid-template-columns: minmax(8rem, 16rem) 1fr 3rem; gap: .6rem; align-items: center; }
+    .dist-caption { margin: .75rem 0 0; font-weight: 700; }
+    .dist-row { display: grid; grid-template-columns: minmax(8rem, 16rem) 1fr minmax(9rem, auto); gap: .6rem; align-items: center; }
     .dist-bar { background: var(--neutral-bg); height: 10px; border-radius: 999px; overflow: hidden; }
     .dist-bar span { display: block; height: 100%; background: var(--fail); }
     .dist-count { text-align: right; font-weight: 700; }
