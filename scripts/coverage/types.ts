@@ -242,7 +242,7 @@ export interface CoverageTotals {
   scopeCoveragePercent: number;
   /**
    * True only when item coverage is 100%, BLOCKED is 0, UNCOVERED is 0, and
-   * discovery is not a single-page login-only crawl. Sauce Demo cannot satisfy this.
+   * discovery is not a single-page login-only crawl. A single-page, login-only target cannot satisfy this.
    */
   complete: boolean;
   executableScenarios: number;
