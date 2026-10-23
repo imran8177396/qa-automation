@@ -294,12 +294,37 @@ function section(
   };
 }
 
+function notRunStageLine(stage: StageLike): string {
+  const name = asText(stage.name, asText(stage.key, 'Stage'));
+  const reason = asText(stage.reason, 'the stage was stopped by the environment');
+  return `${name} produced no results: ${reason}. This is an environment issue (NOT_RUN), not a product failure.`;
+}
+
+function ifNotRun(stage: StageLike | undefined): StageLike | undefined {
+  return stage?.status === 'NOT_RUN' ? stage : undefined;
+}
+
 function notExecuted(
   def: (typeof MASTER_SECTION_DEFS)[number],
   number: number | string,
   reason: string,
   stage?: StageLike
 ): MasterReportSection {
+  if (stage?.status === 'NOT_RUN') {
+    const line = notRunStageLine(stage);
+    return section(def, number, {
+      status: 'NOT_RUN',
+      displayStatus: 'NOT TESTED',
+      dataAvailable: false,
+      unavailableReason: line,
+      summaryText: line,
+      paragraphs: ['NOT RUN (ENV_ISSUE)', line],
+      fields: [{ label: 'Status', value: 'NOT_RUN (ENV_ISSUE)' }],
+      tables: [],
+      lists: [],
+      evidence: [],
+    });
+  }
   if (stage?.status === 'BLOCKED') {
     const because = asText(stage.reason, reason);
     return section(def, number, {
@@ -1341,7 +1366,7 @@ function buildResponsive(
   }>(ctx, 'responsive', 'summary.json');
   const stage = stageStatus(stages, 'responsive');
   if (!summary) {
-    return notExecuted(def, number, 'reports/responsive/summary.json was not present.');
+    return notExecuted(def, number, 'reports/responsive/summary.json was not present.', ifNotRun(stage));
   }
   const failed = moduleFindingRows(ctx, 'responsive', summary.findings).filter((row) => row.status === 'FAIL');
   const gap = findingCountGap(summary.failureCount, failed.length);
@@ -1404,7 +1429,7 @@ function buildCrossBrowser(
   }>(ctx, 'cross-browser', 'summary.json');
   const stage = stageStatus(stages, 'cross-browser');
   if (!summary) {
-    return notExecuted(def, number, 'reports/cross-browser/summary.json was not present.');
+    return notExecuted(def, number, 'reports/cross-browser/summary.json was not present.', ifNotRun(stage));
   }
   const engines = ['chromium', 'firefox', 'webkit'];
   const findings = moduleFindingRows(ctx, 'cross-browser', summary.failures);
@@ -1477,7 +1502,7 @@ function buildVisual(
   }>(ctx, 'visual', 'summary.json');
   const stage = stageStatus(stages, 'visual');
   if (!summary) {
-    return notExecuted(def, number, 'reports/visual/summary.json was not present.');
+    return notExecuted(def, number, 'reports/visual/summary.json was not present.', ifNotRun(stage));
   }
   return section(def, number, {
     status: asText(stage?.status, suiteStatusFromSummary(summary, 'RECORDED')),
@@ -1624,7 +1649,7 @@ function buildApi(
     });
   }
   if (!report?.run?.summary) {
-    return notExecuted(def, number, 'reports/postman/report.json was not present. Endpoints were not invented.');
+    return notExecuted(def, number, 'reports/postman/report.json was not present. Endpoints were not invented.', ifNotRun(stage));
   }
   const summary = report.run.summary;
   const executions = report.run.executions ?? [];
@@ -1686,7 +1711,7 @@ function buildCorrelation(
   }>(ctx, 'workflows', 'summary.json');
   const stage = stageStatus(stages, 'workflows');
   if (!summary) {
-    return notExecuted(def, number, 'reports/workflows/summary.json was not present. UI↔API pairs were not invented.');
+    return notExecuted(def, number, 'reports/workflows/summary.json was not present. UI↔API pairs were not invented.', ifNotRun(stage));
   }
   const correlated = (summary.workflows ?? []).filter(
     (row) => row.id === 'WF-CORRELATED' || row.kind === 'inferred-gated' || /correlat/i.test(asText(row.name))
@@ -1759,7 +1784,7 @@ function buildPerformance(
   }>(ctx, 'lighthouse', 'summary.json');
   const stage = stageStatus(stages, 'performance');
   if (!ui && !jmeter && !lighthouse) {
-    return notExecuted(def, number, 'Performance / JMeter / Lighthouse summaries were not present. SLAs were not invented.');
+    return notExecuted(def, number, 'Performance / JMeter / Lighthouse summaries were not present. SLAs were not invented.', ifNotRun(stage));
   }
   const websiteNote =
     jmeter?.targetSource === 'website'
@@ -1849,7 +1874,7 @@ function buildSecurity(
   }>(ctx, 'security', 'summary.json');
   const stage = stageStatus(stages, 'security');
   if (!summary) {
-    return notExecuted(def, number, 'reports/security/summary.json was not present.');
+    return notExecuted(def, number, 'reports/security/summary.json was not present.', ifNotRun(stage));
   }
   return section(def, number, {
     status: asText(stage?.status, suiteStatusFromSummary(summary, 'RECORDED')),
@@ -1904,7 +1929,7 @@ function buildSeo(
   }>(ctx, 'seo', 'report-sections.json');
   const stage = stageStatus(stages, 'seo');
   if (!summary && !sectionsFile) {
-    return notExecuted(def, number, 'reports/seo/summary.json was not present.');
+    return notExecuted(def, number, 'reports/seo/summary.json was not present.', ifNotRun(stage));
   }
   const subsections = sectionsFile?.subsections ?? [];
   return section(def, number, {
@@ -1955,7 +1980,7 @@ function buildContent(
   }>(ctx, 'content', 'summary.json');
   const stage = stageStatus(stages, 'content');
   if (!summary && !stage) {
-    return notExecuted(def, number, 'reports/content/summary.json was not present.');
+    return notExecuted(def, number, 'reports/content/summary.json was not present.', ifNotRun(stage));
   }
   const zeroExec = (summary?.pagesAnalyzed ?? 0) === 0 && (summary?.passCount ?? 0) === 0 && (summary?.failCount ?? 0) === 0;
   const status = stage?.status === 'NOT_EXECUTED' || zeroExec
@@ -2046,7 +2071,7 @@ function buildWorkflows(
   }>(ctx, 'workflows', 'summary.json');
   const stage = stageStatus(stages, 'workflows');
   if (!summary) {
-    return notExecuted(def, number, 'reports/workflows/summary.json was not present.');
+    return notExecuted(def, number, 'reports/workflows/summary.json was not present.', ifNotRun(stage));
   }
   return section(def, number, {
     status: asText(stage?.status, suiteStatusFromSummary(summary, 'RECORDED')),
@@ -2316,7 +2341,10 @@ function buildAssessment(
     dataAvailable: Boolean(shared.qualityGate || shared.coverage),
     unavailableReason: '',
     summaryText,
-    paragraphs: [summaryText],
+    paragraphs: [
+      summaryText,
+      ...[...shared.stages.values()].filter((stage) => stage.status === 'NOT_RUN').map(notRunStageLine),
+    ],
     fields: [
       { label: 'Release Gate', value: gate },
       { label: 'Coverage', value: kpis.coveragePercent == null ? NOT_AVAILABLE : `${kpis.coveragePercent}%` },

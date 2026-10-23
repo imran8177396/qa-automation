@@ -62,6 +62,27 @@ describe('quality gate', () => {
     assert.ok(!gate.reasons.some((reason) => reason.code === 'required-product-fail' || reason.code === 'required-suite-fail'));
   });
 
+  it('stays FAIL when a stage is NOT_RUN but another required suite really failed', () => {
+    const rollup = buildSuiteRollup(
+      [
+        stage('e2e', 'PASS'),
+        stage('api', 'PASS'),
+        stage('performance', 'PASS'),
+        stage('accessibility', 'FAIL'),
+        stage('visual', 'PASS'),
+        stage('responsive', 'NOT_RUN'),
+        stage('security', 'PASS'),
+        stage('seo', 'PASS'),
+        stage('coverage', 'PASS'),
+      ],
+      { jmeterStatus: 'RECORDED', coveragePercent: 40 }
+    );
+    const gate = determineQualityGate({ required: rollup.lines, qualityChecks: [] });
+    assert.equal(gate.status, 'FAIL');
+    assert.ok(gate.reasons.some((reason) => reason.code === 'required-product-fail' && reason.detail.startsWith('ACCESSIBILITY')));
+    assert.ok(gate.reasons.some((reason) => reason.code === 'required-suite-not-run-env' && reason.detail.startsWith('RESPONSIVE')));
+  });
+
   it('is FAIL when accessibility, security, or SEO failed — never PASS', () => {
     for (const label of ['ACCESSIBILITY', 'SECURITY', 'SEO'] as const) {
       const required = passingRequired.map((line) => (line.label === label ? { ...line, status: 'FAIL' as const } : line));

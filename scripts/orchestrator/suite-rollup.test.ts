@@ -46,6 +46,18 @@ describe('suite rollup', () => {
     assert.match(rollup.banner, /RESPONSIVE\s+NOT_RUN/);
   });
 
+  it('puts the stage name and its recorded timeout reason on the NOT_RUN line', () => {
+    const timedOut: StageResult = {
+      ...stage('responsive', 'NOT_RUN'),
+      name: 'Responsive',
+      exitCode: null,
+      reason: 'ENV_ISSUE — stage timed out after 90 minute(s) (5400000ms); no results were produced.',
+    };
+    const rollup = buildSuiteRollup([timedOut], {});
+    const responsive = rollup.lines.find((line) => line.label === 'RESPONSIVE');
+    assert.equal(responsive?.detail, `Responsive produced no results — ${timedOut.reason}`);
+  });
+
   it('prints the contract banner labels', () => {
     const banner = formatSuiteRollupBanner([
       { label: 'PLAYWRIGHT', status: 'PASS' },

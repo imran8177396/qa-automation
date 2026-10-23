@@ -119,6 +119,28 @@ describe('master report sections', () => {
     assert.doesNotMatch(html, /defect-free website/i);
   });
 
+  it('names a NOT_RUN stage and why it produced no results, in its section and the release assessment', () => {
+    const folder = tmpDir('not-run');
+    const reportsRoot = tmpDir('not-run-reports');
+    fs.mkdirSync(path.join(reportsRoot, 'orchestrator'), { recursive: true });
+    const reason = 'ENV_ISSUE — stage timed out after 90 minute(s) (5400000ms); its process tree was stopped and no results were produced. Recorded NOT_RUN, not a product FAIL.';
+    fs.writeFileSync(
+      path.join(reportsRoot, 'orchestrator', 'summary.json'),
+      JSON.stringify({ stages: [{ key: 'responsive', name: 'Responsive', status: 'NOT_RUN', exitCode: null, reason }] }),
+      'utf8'
+    );
+    const model = buildMasterReportModel({ identity: identity(folder), folderPath: folder, reportsRoot });
+
+    const responsive = model.sections.find((row) => row.id === 'responsive-testing');
+    assert.equal(responsive?.status, 'NOT_RUN');
+    assert.notEqual(responsive?.displayStatus, 'FAIL');
+    assert.ok(responsive?.paragraphs.includes('NOT RUN (ENV_ISSUE)'));
+    assert.ok(responsive?.paragraphs.some((line) => line.startsWith('Responsive produced no results: ENV_ISSUE — stage timed out after 90 minute(s)')));
+
+    const assessment = model.sections.find((row) => row.id === 'release-quality-assessment');
+    assert.ok(assessment?.paragraphs.some((line) => line.startsWith('Responsive produced no results: ENV_ISSUE')));
+  });
+
   it('renders AUTHENTICATION after discovery with eighteen subsections and redacts secrets', () => {
     const folder = tmpDir('auth');
     const reportsRoot = tmpDir('auth-reports');

@@ -84,8 +84,9 @@ function fromStage(status: string | undefined): SuiteRollupStatus {
 
 const NOT_RUN_DETAIL = 'ENV_ISSUE — stage stopped before producing results; not a product failure';
 
-function notRunDetail(status: SuiteRollupStatus): string | undefined {
-  return status === 'NOT_RUN' ? NOT_RUN_DETAIL : undefined;
+function notRunDetail(status: SuiteRollupStatus, stage?: StageResult): string | undefined {
+  if (status !== 'NOT_RUN') return undefined;
+  return `${stage?.name ?? 'stage'} produced no results — ${stage?.reason ?? NOT_RUN_DETAIL}`;
 }
 
 function applyFindingTally(base: SuiteRollupStatus, tally: FindingTally | null | undefined): SuiteRollupStatus {
@@ -265,7 +266,7 @@ export function buildSuiteRollup(results: StageResult[], artifacts: SuiteRollupA
   const coverage = coverageLine(fromStage(stageByKey(results, 'coverage')?.status), artifacts.coveragePercent);
 
   const required: SuiteRollupLine[] = [
-    { label: 'PLAYWRIGHT', status: playwright, detail: notRunDetail(playwright) },
+    { label: 'PLAYWRIGHT', status: playwright, detail: notRunDetail(playwright, stageByKey(results, 'e2e')) },
     {
       label: 'POSTMAN',
       status: postman,
@@ -276,10 +277,14 @@ export function buildSuiteRollup(results: StageResult[], artifacts: SuiteRollupA
           : undefined,
     },
     { label: 'JMETER', status: jmeter, detail: 'liveness/smoke only — never PASS; no --authorize-heavy' },
-    { label: 'ACCESSIBILITY', status: accessibility, detail: notRunDetail(accessibility) },
-    { label: 'VISUAL', status: visual, detail: notRunDetail(visual) },
-    { label: 'RESPONSIVE', status: responsive, detail: notRunDetail(responsive) },
-    { label: 'SECURITY', status: security, detail: notRunDetail(security) },
+    {
+      label: 'ACCESSIBILITY',
+      status: accessibility,
+      detail: notRunDetail(accessibility, stageByKey(results, 'accessibility')),
+    },
+    { label: 'VISUAL', status: visual, detail: notRunDetail(visual, stageByKey(results, 'visual')) },
+    { label: 'RESPONSIVE', status: responsive, detail: notRunDetail(responsive, stageByKey(results, 'responsive')) },
+    { label: 'SECURITY', status: security, detail: notRunDetail(security, stageByKey(results, 'security')) },
     { label: 'SEO', status: seoWithContent, detail: 'SEO + content stages' },
     { label: 'COVERAGE', ...coverage },
   ];
