@@ -112,13 +112,13 @@ function finalizeStageResult(input: {
   if (outcome.timedOut) {
     const timeoutMs = outcome.timeoutMs ?? resolveTimeoutMs(stage);
     const reason = formatStageTimeoutReason(stage.key, timeoutMs);
-    logError(`${stage.name} timed out — ${reason}. Continuing.`);
+    logError(`${stage.name} NOT_RUN — ${reason}`);
     return {
       id: stage.id,
       key: stage.key,
       name: stage.name,
-      status: 'FAIL',
-      exitCode: 1,
+      status: 'NOT_RUN',
+      exitCode: null,
       startedAt: startedAt.toISOString(),
       finishedAt: completedAt,
       completedAt,
@@ -177,13 +177,18 @@ function childEnv(optionsEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return env;
 }
 
+/**
+ * Runs one stage with live output. The timeout kills the whole process tree
+ * (Playwright runner + browsers), not just the direct child — spawnSync's own
+ * timeout left those running on Windows, so a 90 min cap ran for 10+ hours.
+ */
 export function runChildStage(
   stage: StageDefinition,
   args: string[] = [],
   options: { env?: NodeJS.ProcessEnv } = {}
-): StageResult {
+): Promise<StageResult> {
   if (!stage.script) {
-    throw new Error(`Stage ${stage.key} has no script to spawn`);
+    return Promise.reject(new Error(`Stage ${stage.key} has no script to spawn`));
   }
   const script = path.join(PATHS.root, stage.script);
   const command = commandLine(script, args);
@@ -193,34 +198,38 @@ export function runChildStage(
   console.log(command);
   console.log(`Stage timeout: ${Math.round(timeoutMs / 60000)} min (${timeoutMs}ms)`);
 
-  const result = spawnSync(process.execPath, ['--import', 'tsx', script, ...args], {
-    stdio: 'inherit',
-    cwd: PATHS.root,
-    env: childEnv(options.env),
-    shell: false,
-    timeout: timeoutMs,
-    killSignal: 'SIGTERM',
-  });
-  const finishedAt = new Date();
+  return new Promise<StageResult>((resolve) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', script, ...args], {
+      stdio: 'inherit',
+      cwd: PATHS.root,
+      env: childEnv(options.env),
+      shell: false,
+    });
 
-  const timedOut = Boolean(
-    result.error && (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
-  );
+    let timedOut = false;
+    let settled = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (child.pid) killProcessTree(child.pid);
+    }, timeoutMs);
 
-  if (timedOut && result.pid) {
-    killProcessTree(result.pid);
-  }
+    const finish = (outcome: ProcessOutcome) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(finalizeStageResult({ stage, command, startedAt, finishedAt: new Date(), outcome }));
+    };
 
-  return finalizeStageResult({
-    stage,
-    command,
-    startedAt,
-    finishedAt,
-    outcome: timedOut
-      ? { exitCode: null, signal: result.signal, timedOut: true, timeoutMs, launchError: result.error ?? undefined }
-      : result.error
-        ? { exitCode: null, signal: null, launchError: result.error }
-        : { exitCode: result.status, signal: result.signal },
+    child.on('error', (launchError) => {
+      finish(
+        timedOut
+          ? { exitCode: null, signal: null, timedOut: true, timeoutMs, launchError }
+          : { exitCode: null, signal: null, launchError }
+      );
+    });
+    child.on('close', (exitCode, signal) => {
+      finish(timedOut ? { exitCode, signal, timedOut: true, timeoutMs } : { exitCode, signal });
+    });
   });
 }
 

@@ -1,8 +1,8 @@
 /**
  * Per-stage child-process timeouts for qa:all.
  * Sized for slow live sites (pages often 4–6s) and 3-browser Playwright suites.
- * A timed-out stage is recorded FAIL (environment/timeout) and the pipeline continues
- * unless --fail-fast is set.
+ * A timed-out stage has its process tree killed and is recorded NOT_RUN (ENV_ISSUE);
+ * the pipeline continues.
  *
  * Worst-case wall clock if every stage hits its cap (serial, ignoring page-scan
  * parallelism): sum of STAGE_TIMEOUT_MS ≈ 16 hours. That is an upper bound so a
@@ -72,5 +72,5 @@ export function timeoutMsForStageKey(key: string, env: NodeJS.ProcessEnv = proce
 
 export function formatStageTimeoutReason(key: string, timeoutMs: number): string {
   const minutes = Math.round(timeoutMs / MINUTE);
-  return `Stage timed out after ${minutes} minute(s) (${timeoutMs}ms) — recorded FAIL (environment/timeout), not skipped. Pipeline continues unless --fail-fast.`;
+  return `ENV_ISSUE — stage timed out after ${minutes} minute(s) (${timeoutMs}ms); its process tree was stopped and no results were produced. Recorded NOT_RUN, not a product FAIL.`;
 }

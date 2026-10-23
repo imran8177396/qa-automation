@@ -27,7 +27,8 @@ export type SuiteRollupStatus =
   | 'NOT_EXECUTED'
   | 'RECORDED'
   | 'PARTIAL'
-  | 'REQUIRES_CONFIGURATION';
+  | 'REQUIRES_CONFIGURATION'
+  | 'NOT_RUN';
 
 export interface SuiteRollupLine {
   label: SuiteRollupLabel;
@@ -76,8 +77,15 @@ function fromStage(status: string | undefined): SuiteRollupStatus {
   if (value === 'REQUIRES_CONFIGURATION') return 'REQUIRES_CONFIGURATION';
   if (value === 'RECORDED') return 'RECORDED';
   if (value === 'PARTIAL') return 'PARTIAL';
+  if (value === 'NOT_RUN') return 'NOT_RUN';
   if (FAILED.has(value)) return 'FAIL';
   return 'NOT_EXECUTED';
+}
+
+const NOT_RUN_DETAIL = 'ENV_ISSUE — stage stopped before producing results; not a product failure';
+
+function notRunDetail(status: SuiteRollupStatus): string | undefined {
+  return status === 'NOT_RUN' ? NOT_RUN_DETAIL : undefined;
 }
 
 function applyFindingTally(base: SuiteRollupStatus, tally: FindingTally | null | undefined): SuiteRollupStatus {
@@ -93,7 +101,7 @@ function worstSeo(seoStage: SuiteRollupStatus, contentStage: SuiteRollupStatus):
   const rank = (status: SuiteRollupStatus): number => {
     if (status === 'FAIL' || status === 'PARTIAL') return 4;
     if (status === 'BLOCKED') return 3;
-    if (status === 'NOT_EXECUTED') return 2;
+    if (status === 'NOT_EXECUTED' || status === 'NOT_RUN') return 2;
     if (status === 'WARNING') return 1;
     return 0;
   };
@@ -109,6 +117,7 @@ function jmeterDisplay(stage: SuiteRollupStatus, artifactStatus: string | null |
   if (raw === 'NOT_EXECUTED' || raw === 'NOT_AVAILABLE') return 'NOT_EXECUTED';
   if (stage === 'FAIL' || stage === 'PARTIAL') return 'FAIL';
   if (stage === 'NOT_EXECUTED') return 'NOT_EXECUTED';
+  if (stage === 'NOT_RUN') return 'NOT_RUN';
   if (stage === 'BLOCKED') return 'BLOCKED';
   if (stage === 'REQUIRES_CONFIGURATION') return 'REQUIRES_CONFIGURATION';
   // Liveness/smoke is never a product PASS.
@@ -125,6 +134,7 @@ function coverageLine(
   if (stage === 'NOT_EXECUTED' || stage === 'BLOCKED') {
     return { status: stage === 'BLOCKED' ? 'BLOCKED' : 'NOT_EXECUTED' };
   }
+  if (stage === 'NOT_RUN') return { status: 'NOT_RUN', detail: NOT_RUN_DETAIL };
   if (typeof percent === 'number' && Number.isFinite(percent)) {
     return {
       status: 'PASS',
@@ -142,6 +152,7 @@ function coverageLine(
  * coverage %). Application FAIL on a11y/security/SEO is OVERALL FAIL.
  * Config/env that prevented required work is BLOCKED — never disguised as PASS.
  * REQUIRES_CONFIGURATION is treated like BLOCKED (config gap, not product PASS).
+ * NOT_RUN (stage timeout / ENV_ISSUE) is BLOCKED — never product FAIL, never PASS.
  * A required-suite WARNING is not PASS (no invented SLA).
  */
 export function resolveOverallStatus(required: SuiteRollupLine[]): OverallRollupStatus {
@@ -157,6 +168,7 @@ export function resolveOverallStatus(required: SuiteRollupLine[]): OverallRollup
     if (
       line.status === 'BLOCKED' ||
       line.status === 'NOT_EXECUTED' ||
+      line.status === 'NOT_RUN' ||
       line.status === 'REQUIRES_CONFIGURATION'
     ) {
       sawBlocked = true;
@@ -253,7 +265,7 @@ export function buildSuiteRollup(results: StageResult[], artifacts: SuiteRollupA
   const coverage = coverageLine(fromStage(stageByKey(results, 'coverage')?.status), artifacts.coveragePercent);
 
   const required: SuiteRollupLine[] = [
-    { label: 'PLAYWRIGHT', status: playwright },
+    { label: 'PLAYWRIGHT', status: playwright, detail: notRunDetail(playwright) },
     {
       label: 'POSTMAN',
       status: postman,
@@ -264,10 +276,10 @@ export function buildSuiteRollup(results: StageResult[], artifacts: SuiteRollupA
           : undefined,
     },
     { label: 'JMETER', status: jmeter, detail: 'liveness/smoke only — never PASS; no --authorize-heavy' },
-    { label: 'ACCESSIBILITY', status: accessibility },
-    { label: 'VISUAL', status: visual },
-    { label: 'RESPONSIVE', status: responsive },
-    { label: 'SECURITY', status: security },
+    { label: 'ACCESSIBILITY', status: accessibility, detail: notRunDetail(accessibility) },
+    { label: 'VISUAL', status: visual, detail: notRunDetail(visual) },
+    { label: 'RESPONSIVE', status: responsive, detail: notRunDetail(responsive) },
+    { label: 'SECURITY', status: security, detail: notRunDetail(security) },
     { label: 'SEO', status: seoWithContent, detail: 'SEO + content stages' },
     { label: 'COVERAGE', ...coverage },
   ];

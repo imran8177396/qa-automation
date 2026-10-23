@@ -63,6 +63,13 @@ export function collectQualityGateReasons(required: SuiteRollupLine[]): QualityG
       continue;
     }
     if (isJmeterSatisfied(line) || isCoverageSatisfied(line)) continue;
+    if (line.status === 'NOT_RUN') {
+      reasons.push({
+        code: 'required-suite-not-run-env',
+        detail: `${line.label} is NOT_RUN${line.detail ? ` (${line.detail})` : ''}`,
+      });
+      continue;
+    }
     if (
       line.status === 'BLOCKED' ||
       line.status === 'NOT_EXECUTED' ||

@@ -281,6 +281,8 @@ export function writeReconciledOrchestratorSummary(options?: {
     ) {
       return { ...prior, reason: prior.reason ?? 'Preserved original FAIL from orchestrator summary' };
     }
+    // A stage stopped by its timeout produced no trustworthy artifacts.
+    if (prior.status === 'NOT_RUN') return prior;
     // Prefer explicit REQUIRES_CONFIGURATION from artifacts over a diluted FAIL from orch.
     if (reconciled.status === 'REQUIRES_CONFIGURATION') return reconciled;
     if (reconciled.status === 'NOT_EXECUTED' && prior.status !== 'NOT_EXECUTED') return prior;

@@ -9,6 +9,8 @@ export const SUITE_STATUSES = [
   'DRY_RUN',
   'BLOCKED',
   'REQUIRES_CONFIGURATION',
+  /** Stage stopped by the environment (e.g. stage timeout) — no results produced; never a product FAIL. */
+  'NOT_RUN',
 ] as const;
 
 export type SuiteStatus = (typeof SUITE_STATUSES)[number];

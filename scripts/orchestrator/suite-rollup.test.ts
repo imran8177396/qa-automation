@@ -24,6 +24,28 @@ function stage(key: string, status: StageResult['status']): StageResult {
 }
 
 describe('suite rollup', () => {
+  it('shows a timed-out stage as NOT_RUN (ENV_ISSUE) and OVERALL BLOCKED, never FAIL', () => {
+    const rollup = buildSuiteRollup(
+      [
+        stage('e2e', 'PASS'),
+        stage('api', 'PASS'),
+        stage('performance', 'PASS'),
+        stage('accessibility', 'PASS'),
+        stage('visual', 'NOT_RUN'),
+        stage('responsive', 'NOT_RUN'),
+        stage('security', 'PASS'),
+        stage('seo', 'PASS'),
+        stage('coverage', 'PASS'),
+      ],
+      { jmeterStatus: 'RECORDED', coveragePercent: 40 }
+    );
+    const responsive = rollup.lines.find((line) => line.label === 'RESPONSIVE');
+    assert.equal(responsive?.status, 'NOT_RUN');
+    assert.match(responsive?.detail ?? '', /ENV_ISSUE/);
+    assert.equal(rollup.overall, 'BLOCKED');
+    assert.match(rollup.banner, /RESPONSIVE\s+NOT_RUN/);
+  });
+
   it('prints the contract banner labels', () => {
     const banner = formatSuiteRollupBanner([
       { label: 'PLAYWRIGHT', status: 'PASS' },

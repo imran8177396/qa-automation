@@ -24,9 +24,9 @@ export interface StageDefinition {
    */
   parallelGroup?: string;
   /**
-   * Max wall-clock ms for the child process. When exceeded the child is killed,
-   * the stage is recorded FAIL (environment/timeout), and qa:all continues
-   * unless --fail-fast. Defaults come from stage-timeouts.ts.
+   * Max wall-clock ms for the child process. When exceeded the child's process
+   * tree is killed, the stage is recorded NOT_RUN (ENV_ISSUE), and qa:all
+   * continues. Defaults come from stage-timeouts.ts.
    */
   timeoutMs?: number;
 }

@@ -215,7 +215,7 @@ function dropPipelineTailStageResult(results: StageResult[], key: string): void 
 }
 
 /** Collect, coverage, analyze, retest, Allure, Playwright HTML, final summary — never omitted. */
-function ensurePipelineTailStages(input: {
+async function ensurePipelineTailStages(input: {
   stages: StageDefinition[];
   results: StageResult[];
   ctx: OrchestratorContext;
@@ -224,7 +224,7 @@ function ensurePipelineTailStages(input: {
   env: NodeJS.ProcessEnv;
   effectiveUrl: string;
   failFast: boolean;
-}): void {
+}): Promise<void> {
   for (const key of PIPELINE_TAIL_STAGE_KEYS) {
     if (!shouldRunPipelineTailStage(input.results, key)) continue;
     if (input.results.some((row) => row.key === key)) {
@@ -265,7 +265,7 @@ function ensurePipelineTailStages(input: {
     }
 
     logStep(`${stage.name} (pipeline tail — always runs through final report)`);
-    const result = runChildStage(stage, childArgs(stage, input.passthroughArgs, input.extraArgs, input.effectiveUrl), {
+    const result = await runChildStage(stage, childArgs(stage, input.passthroughArgs, input.extraArgs, input.effectiveUrl), {
       env: childEnv(stage, input.env),
     });
     input.results.push(result);
@@ -506,7 +506,7 @@ async function main(): Promise<void> {
       continue;
     }
 
-    const result = runChildStage(stage, childArgs(stage, passthroughArgs, extraArgs, effectiveUrl), {
+    const result = await runChildStage(stage, childArgs(stage, passthroughArgs, extraArgs, effectiveUrl), {
       env: childEnv(stage, env),
     });
     results.push(result);
@@ -539,7 +539,7 @@ async function main(): Promise<void> {
   }
 
   try {
-    ensurePipelineTailStages({
+    await ensurePipelineTailStages({
       stages,
       results,
       ctx,
