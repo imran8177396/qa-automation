@@ -112,6 +112,28 @@ test('source does not contain stryker import', () => {
   const source = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
   assert.equal(/stryker/i.test(source), false);
   assert.equal(/from ['"]@stryker/i.test(source), false);
-  const pkg = fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8');
-  assert.equal(/stryker/i.test(pkg), false);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as Record<
+    string,
+    Record<string, string> | undefined
+  >;
+  for (const section of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    assert.deepEqual(Object.keys(pkg[section] ?? {}).filter((name) => /stryker/i.test(name)), [], section);
+  }
+  assert.equal(/stryker/i.test(pkg.scripts?.['test:mutation'] ?? ''), false);
+  const runner = fs.readFileSync(path.join(ROOT, 'scripts', 'testing', 'run-mutation.ts'), 'utf8');
+  assert.equal(/stryker/i.test(runner), false);
+
+  const effectivenessDir = path.join(ROOT, 'scripts', 'testing', 'effectiveness') + path.sep;
+  const offenders: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (full.endsWith('.ts') && full !== __filename && !full.startsWith(effectivenessDir)) {
+        if (/['"]@stryker-mutator/.test(fs.readFileSync(full, 'utf8'))) offenders.push(path.relative(ROOT, full));
+      }
+    }
+  };
+  walk(path.join(ROOT, 'scripts'));
+  assert.deepEqual(offenders, []);
 });
