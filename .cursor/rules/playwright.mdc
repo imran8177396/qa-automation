@@ -57,6 +57,7 @@ Avoid auto-generated IDs, deep DOM chains, index-only locators.
 - Use Playwright auto-waiting; avoid arbitrary waits (`waitForTimeout`). Explicit waits only when necessary.
 - Independent specs — no order dependency.
 - Positive, negative, boundary mix per `exhaustive-testing.mdc`.
+- When listing tests (`npx playwright test --list`), always pass `--reporter=list` and a temp `--output` folder (for example `--output=%TEMP%\pw-list`). The configured JSON/HTML reporters otherwise overwrite `reports/playwright/<suite>/` with an empty listing.
 
 ## After changes
 
