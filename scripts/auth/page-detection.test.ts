@@ -5,6 +5,7 @@ import { startFixtureServer } from '../testing/serve-fixture-site';
 import { isPlaywrightBrowserInstalled, MISSING_CHROMIUM_UNIT_REASON } from '../lib/playwright-browsers';
 import { collectAuthPageEvidence } from './page-evidence';
 import { discoverPageAuthentication } from './discover-page-auth';
+import { FIXTURE_SESSION_COOKIE } from './session-lifecycle-runner';
 
 describe('collectAuthPageEvidence()', () => {
   it(
@@ -42,6 +43,7 @@ describe('collectAuthPageEvidence()', () => {
       try {
         browser = await chromium.launch({ timeout: 30000 });
         const page = await browser.newPage();
+        await page.context().addCookies([{ name: FIXTURE_SESSION_COOKIE, value: '1', url: server.url }]);
         await page.goto(`${server.url}/authed.html`, { waitUntil: 'load' });
         const evidence = await collectAuthPageEvidence(page);
         assert.equal(evidence.logoutOrSignOutControl, true);
