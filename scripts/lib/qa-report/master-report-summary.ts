@@ -265,6 +265,8 @@ export interface MasterNormalizedSummary {
   kpis: MasterKpiSnapshot;
   cover: MasterCoverMeta;
   release: MasterReleaseStatus;
+  /** Shown near the top of the summary when failures were owned by NETWORK; null otherwise. */
+  networkNotice: string | null;
   keyFindings: MasterKeyFinding[];
   defects: MasterDefect[];
   defectsByGroup: Record<MasterDefect['group'], MasterDefect[]>;
@@ -589,6 +591,18 @@ function highestSeverity(labels: string[]): string {
   return labels.find((label) => label !== UNCLASSIFIED_SEVERITY) ?? UNCLASSIFIED_SEVERITY;
 }
 
+function isNetworkFailure(failure: FailureRecordLike): boolean {
+  return String(failure.ownerClassification ?? '').trim().toUpperCase() === 'NETWORK';
+}
+
+export function buildNetworkNotice(failures: FailuresSummaryLike | null): string | null {
+  const tests = new Set(
+    (failures?.failures ?? []).filter(isNetworkFailure).map((row) => asDisplay(row.testId ?? row.id))
+  );
+  if (tests.size === 0) return null;
+  return `${tests.size} tests failed due to network/DNS errors and were excluded from defects and pass rate. Re-run; if persistent, check the site's DNS.`;
+}
+
 /** FAIL and BLOCKED never share a root cause, so status is part of the signature. */
 function rootCauseMembers(
   failures: FailuresSummaryLike | null,
@@ -596,6 +610,7 @@ function rootCauseMembers(
 ): DefectMember[] {
   const members: DefectMember[] = [];
   for (const failure of failures?.failures ?? []) {
+    if (isNetworkFailure(failure)) continue;
     const area = areaFromText(asDisplay(failure.source ?? failure.evidence?.specFile));
     const evidence = asDisplay(
       failure.evidence?.screenshotPath ?? failure.evidence?.tracePath ?? failure.evidence?.logPath ?? failure.evidence?.specFile
@@ -936,6 +951,7 @@ export function buildMasterNormalizedSummary(input: MasterSummarySources): Maste
     kpis,
     cover: buildCover(input, release),
     release,
+    networkNotice: buildNetworkNotice(input.failures),
     keyFindings,
     defects,
     defectsByGroup,

@@ -27,6 +27,16 @@ function evidence(partial: Partial<FailureEvidence>): FailureEvidence {
 }
 
 describe('execution failure categories', () => {
+  it('classifies a DNS failure as a retryable network failure, not an assertion mismatch', () => {
+    const row = classifyExecutionFailure({
+      errorMessage: 'Error: page.goto: Could not resolve hostname',
+      stackTrace: 'at ResponsivePage.open (pages/ResponsivePage.ts:80:5)\nawait expect(page).toHaveURL(target)',
+    });
+    assert.equal(row.category, 'NETWORK_OR_DEPENDENCY');
+    assert.equal(row.timeoutOperation, 'page.goto');
+    assert.equal(row.retryable, true);
+  });
+
   it('classifies browserContext.newPage closure as browser lifecycle, not a product defect', () => {
     const row = classifyFailure(
       evidence({

@@ -96,6 +96,14 @@ export function mapHistoricalStatus(context: MappingContext): {
     };
   }
 
+  if (failureClass === 'NETWORK_ERROR') {
+    return {
+      canonicalStatus: 'ERROR_ENVIRONMENT',
+      mappingReason: 'Historical FAIL mapped to ERROR_ENVIRONMENT from mechanism NETWORK_ERROR (network/DNS). Not a product failure.',
+      failureCategory: 'ENVIRONMENT',
+    };
+  }
+
   if (!context.assertionRan) {
     return {
       canonicalStatus: 'NEEDS_REVIEW',

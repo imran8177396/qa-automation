@@ -911,7 +911,7 @@ function buildExecutiveSummary(
     dataAvailable: true,
     unavailableReason: '',
     summaryText: shared.summary.release.headline,
-    paragraphs: [],
+    paragraphs: shared.summary.networkNotice ? [shared.summary.networkNotice] : [],
     fields: [
       { label: 'Total Tests', value: asCount(kpis.totalTests) },
       { label: 'Executed', value: asCount(kpis.executed) },

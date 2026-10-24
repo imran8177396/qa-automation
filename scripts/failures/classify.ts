@@ -9,6 +9,7 @@ import {
 import { buildEvidenceRefs } from './evidence';
 import { classifyOwner, summarizeByOwnerClass } from './owner';
 import { classifyExecutionFailure } from './execution-category';
+import { DNS_FAILURE_TEXT } from './network-text';
 import type {
   ClassifiedFailure,
   FailureClass,
@@ -109,7 +110,7 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
       rationale = `Duration ${durationMs ?? NOT_AVAILABLE}ms is within ${TIMEOUT_PROXIMITY_RATIO * 100}% of a configured navigation/test timeout — not an assertion failure.`;
     }
     confidence = 'high';
-  } else if (NETWORK_TEXT.test(text)) {
+  } else if (NETWORK_TEXT.test(text) || DNS_FAILURE_TEXT.test(text)) {
     classification = 'NETWORK_ERROR';
     ruleFired = 'ERROR_TEXT_NETWORK';
     confidence = 'high';

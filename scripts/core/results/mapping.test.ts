@@ -43,6 +43,18 @@ describe('historical status mapping', () => {
     assert.match(mapped.mappingReason, /assertion never ran/i);
   });
 
+  it('maps a network/DNS FAIL to ERROR_ENVIRONMENT even though no assertion ran', () => {
+    const mapped = mapHistoricalStatus({
+      sourceStatus: 'FAIL',
+      assertionRan: false,
+      evidencePresent: true,
+      failureClass: 'NETWORK_ERROR',
+    });
+    assert.equal(mapped.canonicalStatus, 'ERROR_ENVIRONMENT');
+    assert.equal(mapped.failureCategory, 'ENVIRONMENT');
+    assert.match(mapped.mappingReason, /NETWORK_ERROR/);
+  });
+
   it('does not map FAIL to FAILED_PRODUCT when evidence is missing', () => {
     const mapped = mapHistoricalStatus({
       sourceStatus: 'FAIL',

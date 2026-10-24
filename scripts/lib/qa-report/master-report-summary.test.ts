@@ -207,6 +207,46 @@ describe('master report normalized summary', () => {
     assert.ok(summary.scope.blocked.some((row) => row.includes('Inventory generation')));
   });
 
+  it('keeps NETWORK-owned failures out of defects and names them in a visible notice', () => {
+    const dns = (id: string, testId: string) => ({
+      id,
+      testId,
+      source: 'responsive',
+      title: 'home has no horizontal overflow',
+      classification: 'NETWORK_ERROR',
+      ownerClassification: 'NETWORK',
+      evidence: { errorMessage: 'Error: page.goto: Could not resolve hostname' },
+    });
+    const summary = buildMasterNormalizedSummary(
+      sources({
+        failures: {
+          totalFailures: 4,
+          analyzed: 4,
+          byClass: { NETWORK_ERROR: 3, ASSERTION_FAILURE: 1 },
+          failures: [
+            dns('RSP-0001', 'layout.spec.ts::home::mobile-webkit'),
+            dns('RSP-0002', 'layout.spec.ts::home::mobile-webkit'),
+            dns('RSP-0003', 'layout.spec.ts::about::mobile-webkit'),
+            { id: 'E2E-0001', source: 'e2e', title: 'home page title', evidence: { errorMessage: 'title mismatch' } },
+          ],
+        },
+      })
+    );
+    assert.equal(
+      summary.networkNotice,
+      "2 tests failed due to network/DNS errors and were excluded from defects and pass rate. Re-run; if persistent, check the site's DNS."
+    );
+    assert.equal(summary.defects.some((row) => row.rawIds.some((id) => id.startsWith('RSP-'))), false);
+    assert.ok(summary.defects.some((row) => row.id === 'E2E-0001' && row.fromFailures));
+    const network = summary.failureDistribution.find((row) => row.category === 'NETWORK_ERROR');
+    assert.equal(network?.rawCount, 3, 'raw network rows stay visible in the failure distribution');
+    assert.equal(network?.count, 0);
+  });
+
+  it('has no network notice when no failure is owned by NETWORK', () => {
+    assert.equal(buildMasterNormalizedSummary(sources()).networkNotice, null);
+  });
+
   it('turns a mapped rule into an action with affected URLs and a concrete fix', () => {
     const summary = buildMasterNormalizedSummary(
       sources({

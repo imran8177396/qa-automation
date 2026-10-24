@@ -104,6 +104,21 @@ describe('classifyFailure', () => {
     assert.equal(row.ruleFired, 'ERROR_TEXT_NETWORK');
   });
 
+  it('classifies WebKit, Firefox, and Chromium DNS failures as NETWORK_ERROR, not NAVIGATION_TIMEOUT', () => {
+    const messages = [
+      'Error: page.goto: Could not resolve hostname\nCall log:\n  - navigating to "https://www.example.com/", waiting until "domcontentloaded"',
+      'Error: page.goto: NS_ERROR_UNKNOWN_HOST\nCall log:\n  - navigating to "https://www.example.com/", waiting until "domcontentloaded"',
+      'Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://www.example.com/',
+    ];
+    for (const errorMessage of messages) {
+      const row = classifyFailure(evidence({ errorMessage, durationMs: 120 }));
+      assert.equal(row.classification, 'NETWORK_ERROR', errorMessage);
+      assert.equal(row.ruleFired, 'ERROR_TEXT_NETWORK', errorMessage);
+      assert.equal(row.ownerClassification, 'NETWORK', errorMessage);
+      assert.equal(row.executionCategory, 'NETWORK_OR_DEPENDENCY', errorMessage);
+    }
+  });
+
   it('classifies page console errors as CONSOLE_ERROR', () => {
     const row = classifyFailure(
       evidence({

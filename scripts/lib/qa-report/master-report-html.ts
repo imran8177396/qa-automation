@@ -201,6 +201,7 @@ function renderExecutive(section: MasterReportSection, model: MasterReportModel)
         <p class="gate-kicker">RELEASE QUALITY GATE</p>
         <p class="gate-status">${escapeHtml(displaySectionStatus(release.gate ?? section.status))}</p>
         <p>${escapeHtml(release.headline)}</p>
+        ${model.summary.networkNotice ? `<p><strong>${escapeHtml(model.summary.networkNotice)}</strong></p>` : ''}
         ${blockers}
       </div>
       <div class="kpi-grid">

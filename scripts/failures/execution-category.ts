@@ -5,6 +5,8 @@
  * A teardown appendix does not replace that step.
  */
 
+import { DNS_FAILURE_TEXT } from './network-text';
+
 export const EXECUTION_FAILURE_CATEGORIES = [
   'PRODUCT_BEHAVIOR',
   'ASSERTION_MISMATCH',
@@ -94,12 +96,15 @@ export function classifyExecutionFailure(input: {
   if (
     /econnrefused|enotfound|econnreset|etimedout|eai_again|getaddrinfo|socket hang up|net::err_|cannot find module|module not found/i.test(
       operational
-    )
+    ) ||
+    DNS_FAILURE_TEXT.test(operational)
   ) {
     return {
       category: 'NETWORK_OR_DEPENDENCY',
       timeoutOperation: operation === 'page.goto' ? 'page.goto' : null,
-      retryable: /net::err_|econnrefused|econnreset|socket hang up|etimedout/i.test(operational),
+      retryable:
+        /net::err_|econnrefused|econnreset|socket hang up|etimedout/i.test(operational) ||
+        DNS_FAILURE_TEXT.test(operational),
       reason: 'Network or dependency failure. Not a product assertion.',
     };
   }

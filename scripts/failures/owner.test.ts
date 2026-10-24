@@ -105,6 +105,15 @@ describe('owner classification fixtures', () => {
     assert.equal(row.ownerClassification, 'NETWORK');
   });
 
+  it('owns a DNS failure as NETWORK even when the mechanism was a navigation timeout', () => {
+    const row = classifyOwner(
+      evidence({ errorMessage: 'Error: page.goto: Could not resolve hostname', stackTrace: NOT_AVAILABLE }),
+      'NAVIGATION_TIMEOUT'
+    );
+    assert.equal(row.ownerClassification, 'NETWORK');
+    assert.equal(row.ownerRuleFired, 'ERROR_TEXT_NETWORK');
+  });
+
   it('classifies Firefox teardown + Browser logs as BROWSER', () => {
     const row = classifyFailure(
       fromFixture('browserFirefoxTeardown', { projectName: 'firefox', durationMs: 60_100 })

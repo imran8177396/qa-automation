@@ -13,6 +13,7 @@ import type { CanonicalAttempt, CanonicalEvidenceRef } from './types';
 import { assertionRanFromError, buildCanonicalAttempt, canonicalTestCaseId } from './identity';
 import { executionBelongsToProject } from '../target-policy/policy';
 import type { TargetPolicy } from '../target-policy/types';
+import { isDnsFailureText } from '../../failures/network-text';
 
 function attemptEvidence(result: PlaywrightJsonResult): CanonicalEvidenceRef[] {
   const refs: CanonicalEvidenceRef[] = [];
@@ -113,6 +114,7 @@ export function canonicalAttemptsFromPlaywrightReport(
               errorMessage: errorMessage || null,
               stackTrace: combinedErrorStack(result) || null,
               evidence: attemptEvidence(result),
+              failureClass: isDnsFailureText(errorMessage) ? 'NETWORK_ERROR' : null,
               assertionRan: assertionRanFromError({
                 sourceStatus: result.status ?? '',
                 errorMessage,

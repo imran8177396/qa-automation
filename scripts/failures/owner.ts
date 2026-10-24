@@ -7,6 +7,7 @@ import type {
 } from './types';
 import { OWNER_FAILURE_CLASSES } from './types';
 import { classifyExecutionFailure, stripTeardownAppendix } from './execution-category';
+import { DNS_FAILURE_TEXT } from './network-text';
 
 const APPLICATION_SOURCES = new Set([
   'security',
@@ -135,7 +136,7 @@ export function classifyOwner(
     };
   }
 
-  if (mechanism === 'NETWORK_ERROR' || NETWORK_TEXT.test(text)) {
+  if (mechanism === 'NETWORK_ERROR' || NETWORK_TEXT.test(text) || DNS_FAILURE_TEXT.test(text)) {
     return {
       ownerClassification: 'NETWORK',
       ownerRuleFired: 'ERROR_TEXT_NETWORK',
