@@ -38,7 +38,8 @@ const resolvedBaseUrl = resolveConfiguredPlaywrightBaseUrl({
 });
 
 const limits = activePlaywrightLimits({
-  testTimeoutMs: 45_000,
+  // One test per page runs 8 checks: worst case 45s load + 8 × 20s action/expect timeouts.
+  testTimeoutMs: 240_000,
   expectTimeoutMs: 20_000,
   actionTimeoutMs: 20_000,
   navigationTimeoutMs: 45_000,

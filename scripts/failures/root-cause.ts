@@ -118,9 +118,37 @@ function ruleSignature(rule: string, selector: string, description: string): str
   return selector ? `rule:${rule}|sel:${selector}` : `rule:${rule}|msg:${normalizeMessage(description)}`;
 }
 
+/** First line of each soft-recorded responsive check error; every other line belongs to that check. */
+export const RESPONSIVE_CHECK_PREFIX = 'Responsive check: ';
+
+const RESPONSIVE_CHECK_LINE = /^(?:Error:\s*)?Responsive check: (.+)$/;
+
+interface ResponsiveCheckBlock {
+  check: string;
+  body: string;
+  symptom: string;
+}
+
+function responsiveCheckBlocks(message: string): ResponsiveCheckBlock[] {
+  const blocks: Array<{ check: string; lines: string[] }> = [];
+  for (const line of message.split(/\r?\n/)) {
+    const marker = line.trim().match(RESPONSIVE_CHECK_LINE);
+    if (marker) blocks.push({ check: marker[1]!.trim(), lines: [] });
+    else blocks[blocks.length - 1]?.lines.push(line);
+  }
+  return blocks.map(({ check, lines }) => {
+    const body = lines.join('\n');
+    const element = body.match(/^Affected element: (.+)$/m)?.[1]?.trim();
+    const actual = body.match(/^Actual: (.+)$/m)?.[1]?.trim();
+    const symptom = actual ? (element ? `${element} — ${actual}` : actual) : firstLine(body) || check;
+    return { check, body, symptom };
+  });
+}
+
 /**
  * One member per root cause found in a failure row. An axe failure that lists several
  * rules yields one member per rule so it merges with the matching findings.json rows.
+ * A responsive page test yields one member per failed check, grouped by check + symptom across pages.
  */
 export function membersFromFailure(row: RootCauseFailureInput, area: string): RootCauseMember[] {
   const rawId = text(row.id) || text(row.testId) || 'NOT_AVAILABLE';
@@ -146,6 +174,26 @@ export function membersFromFailure(row: RootCauseFailureInput, area: string): Ro
         rule,
         selector: selector || null,
         impact: match[2]!,
+      });
+    }
+    return members;
+  }
+
+  const checkBlocks = responsiveCheckBlocks(message);
+  if (checkBlocks.length) {
+    const spec = text(row.evidence?.specFile) || text(row.source);
+    const seen = new Set<string>();
+    const members: RootCauseMember[] = [];
+    for (const block of checkBlocks) {
+      const signature = `spec:${spec}|check:${block.check}|msg:${normalizeMessage(block.symptom)}`;
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      members.push({
+        ...base,
+        page: pageOfFailure(row, block.body) ?? page,
+        signature,
+        label: `${block.check}: ${block.symptom}`,
+        impact: null,
       });
     }
     return members;

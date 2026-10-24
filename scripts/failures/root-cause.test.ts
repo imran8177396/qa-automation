@@ -111,6 +111,60 @@ describe('root-cause grouping', () => {
     assert.deepEqual(groups[0]!.pages, ['/About/', '/']);
   });
 
+  it('splits a responsive page test into one member per failed check, grouped by check + symptom across pages', () => {
+    const overflow = (page: string, path: string, px: number) =>
+      [
+        'Error: Responsive check: has no horizontal overflow',
+        `Page: ${page} (${path})`,
+        'Viewport: mobile (390x844)',
+        'Affected element: document',
+        'Expected: scrollWidth <= viewport width',
+        `Actual: scrollWidth ${px}px > 390px`,
+        'Engine: emulated viewport',
+        '',
+        'expect(received).toBeTruthy()',
+        '',
+        'Received: false',
+      ].join('\n');
+    const navTimeout = [
+      'Error: Responsive check: in-scope navigation works',
+      'locator.click: Timeout 20000ms exceeded.',
+      'Call log:',
+      '  - waiting for getByRole(\'link\', { name: \'Home\' })',
+    ].join('\n');
+    const row = (id: string, page: string, path: string, px: number): RootCauseFailureInput => ({
+      id,
+      testId: `responsive.spec.ts::${page} responsive checks::mobile-webkit`,
+      title: `${page} responsive checks`,
+      source: 'responsive',
+      evidence: {
+        specFile: 'tests/e2e/responsive/responsive.spec.ts',
+        projectName: 'mobile-webkit',
+        errorMessage: [overflow(page, path, px), overflow(page, path, px), navTimeout].join('\n'),
+      },
+    });
+    const home = membersFromFailure(row('RSP-1', 'home', '/', 412), 'Responsive');
+    assert.deepEqual(
+      home.map((member) => member.signature),
+      [
+        'spec:tests/e2e/responsive/responsive.spec.ts|check:has no horizontal overflow|msg:document — scrollWidth #px > #px',
+        'spec:tests/e2e/responsive/responsive.spec.ts|check:in-scope navigation works|msg:locator.click: Timeout #ms exceeded.',
+      ],
+      'one member per failed check; the repeated first error is not counted twice'
+    );
+    assert.equal(home[0]!.page, '/');
+    assert.equal(home[0]!.label, 'has no horizontal overflow: document — scrollWidth 412px > 390px');
+
+    const groups = groupByRootCause([
+      ...home,
+      ...membersFromFailure(row('RSP-2', 'About-OurTeam', '/About/OurTeam/', 455), 'Responsive'),
+    ]);
+    assert.equal(groups.length, 2, 'same check + symptom on two pages is one defect');
+    const overflowGroup = groups.find((group) => group.signature.includes('check:has no horizontal overflow'));
+    assert.deepEqual(overflowGroup?.pages, ['/', '/About/OurTeam/']);
+    assert.deepEqual(overflowGroup?.rawIds, ['RSP-1', 'RSP-2']);
+  });
+
   it('never drops a row: every member lands in exactly one group', () => {
     const members = [
       ...membersFromFailure(axeFailure('A-1', '/', 'chromium'), 'Accessibility'),

@@ -1,26 +1,12 @@
 import { test, expect } from '../../../fixtures/qa-test';
-import { resolveResponsivePages } from '../../../scripts/responsive/pages';
 import { isFixtureUiTarget } from '../../../scripts/lib/ui-target';
 
-const RESPONSIVE_PAGES = resolveResponsivePages();
-
 /**
- * Functional behavior at each emulated viewport. Forms are filled, never submitted.
- * This is Chromium viewport emulation — not a real device.
+ * Fixture-only responsive chrome (/responsive.html mobile menu, modal, dropdown).
+ * Per-page functional checks run in responsive.spec.ts. Forms are filled, never submitted.
+ * This is viewport emulation — not a real device.
  */
 test.describe('responsive functional @responsive', () => {
-  for (const pageDef of RESPONSIVE_PAGES) {
-    test(`${pageDef.name} in-scope navigation works`, async ({ openResponsive }) => {
-      const page = await openResponsive(pageDef);
-      await page.expectInScopeNavigation();
-    });
-
-    test(`${pageDef.name} form is fillable without submit`, async ({ openResponsive }) => {
-      const page = await openResponsive(pageDef);
-      await page.expectFormFillableWithoutSubmit();
-    });
-  }
-
   if (isFixtureUiTarget()) {
     test('mobile menu opens and closes on compact viewports', async ({ openResponsive }) => {
       const page = await openResponsive({ path: '/responsive.html', name: 'responsive-showcase' });
