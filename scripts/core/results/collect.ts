@@ -1,5 +1,5 @@
 import { collectEngineResults } from '../../lib/qa-report/collect-engine-results';
-import { loadExecutionIdentity } from '../../lib/qa-report/execution-archive';
+import { historyEvidenceDir, loadExecutionIdentity } from '../../lib/qa-report/execution-archive';
 import { loadConfig } from '../../lib/load-config';
 import path from 'node:path';
 import { PATHS } from '../../lib/paths';
@@ -72,7 +72,10 @@ export function rebuildCanonicalResultsFromDisk(
       policy
     ).include;
   });
-  const fromPlaywright = canonicalAttemptsFromAllPlaywrightSuites(defaults, policy);
+  const identity = loadExecutionIdentity();
+  const evidenceDir =
+    identity?.folderPath && identity.executionId === defaults.runId ? historyEvidenceDir(identity.folderPath) : null;
+  const fromPlaywright = canonicalAttemptsFromAllPlaywrightSuites(defaults, policy, { evidenceDir });
   const combined = [...fromPlaywright, ...fromEngines];
   const failures = readJsonIfExists<FailureAnalysisSummary>(path.join(PATHS.reports.failures, 'summary.json'));
   const classified = applyFailureClassifications(combined, failures?.failures ?? []);
