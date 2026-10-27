@@ -50,7 +50,7 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
   fs.mkdirSync(folderPath, { recursive: true });
 
   // Keep original orch summary; write reconciled view so MASTER can cite integrity.
-  writeReconciledOrchestratorSummary();
+  writeReconciledOrchestratorSummary({ reportsRoot: input.reportsRoot });
 
   const model = buildMasterReportModel({
     identity,

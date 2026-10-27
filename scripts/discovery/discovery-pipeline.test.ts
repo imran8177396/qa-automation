@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { startFixtureServer } from '../testing/serve-fixture-site';
 import { isPlaywrightBrowserInstalled, MISSING_CHROMIUM_UNIT_REASON } from '../lib/playwright-browsers';
 import { runPhasedDiscovery } from './discovery-pipeline';
@@ -22,12 +25,21 @@ test(
       ...resolveDiscoveryConfig({ maxPages: 12, maxDepth: 2, useSitemap: false }),
       safety: resolveSafetyConfig(),
     };
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-discovery-'));
+    const outputs = {
+      publicClassificationFile: path.join(tmp, 'intelligence', 'public-classification.json'),
+      sessionDir: path.join(tmp, 'auth'),
+    };
 
     try {
-      const withoutCreds = await runPhasedDiscovery(`${server.url}/login.html`, {
-        ...options,
-        credentials: null,
-      });
+      const withoutCreds = await runPhasedDiscovery(
+        `${server.url}/login.html`,
+        {
+          ...options,
+          credentials: null,
+        },
+        outputs
+      );
       const publicDiscovery = withoutCreds.result;
       assert.equal(publicDiscovery.auth?.succeeded, false);
       assert.ok(
@@ -41,10 +53,14 @@ test(
         false
       );
 
-      const phased = await runPhasedDiscovery(`${server.url}/login.html`, {
-        ...options,
-        credentials: { username: 'fixture-user', password: 'fixture-pass' },
-      });
+      const phased = await runPhasedDiscovery(
+        `${server.url}/login.html`,
+        {
+          ...options,
+          credentials: { username: 'fixture-user', password: 'fixture-pass' },
+        },
+        outputs
+      );
       const discovery = phased.result;
       assert.equal(discovery.auth?.succeeded, true);
       const authedPage = discovery.pages.find((page) => /authed\.html/.test(page.url));
@@ -53,7 +69,7 @@ test(
       const loginPage = discovery.pages.find((page) => /login\.html/.test(page.url));
       assert.equal(loginPage?.inventoryAuthentication, 'PUBLIC');
 
-      const publicClassification = readPublicClassification();
+      const publicClassification = readPublicClassification(outputs.publicClassificationFile);
       assert.ok(publicClassification, 'public-only classification must be written before auth merge');
       const mergedClassification = classifyWebsite(
         { ...emptyIntelligenceArtifacts(), discovery },
@@ -75,6 +91,7 @@ test(
       }
     } finally {
       await server.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
 );

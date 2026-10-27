@@ -10,17 +10,20 @@ import type { SiteClassification } from './site-classification-types';
 /** Interim classification from the public crawl only. Not the final execution plan. */
 export function writePublicClassification(
   discovery: DiscoveryResult,
-  now?: string
+  now?: string,
+  filePath: string = PATHS.publicClassificationFile
 ): SiteClassification {
   const classification = classifyWebsite(
     { ...emptyIntelligenceArtifacts(), discovery },
     { now: now ?? new Date().toISOString() }
   );
-  fs.mkdirSync(path.dirname(PATHS.publicClassificationFile), { recursive: true });
-  writeJson(PATHS.publicClassificationFile, classification);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  writeJson(filePath, classification);
   return classification;
 }
 
-export function readPublicClassification(): SiteClassification | null {
-  return readJsonIfExists<SiteClassification>(PATHS.publicClassificationFile);
+export function readPublicClassification(
+  filePath: string = PATHS.publicClassificationFile
+): SiteClassification | null {
+  return readJsonIfExists<SiteClassification>(filePath);
 }

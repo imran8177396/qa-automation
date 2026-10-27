@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { PATHS } from '../lib/paths';
 import {
   countsFromEngineSummary,
   resolveStageOutcome,
 } from './stage-outcome';
+
+/** Temp reports root; tests never write into the project reports/ folder. */
+function withReportsRoot(run: (root: string, write: (relative: string, body: string) => void) => void): void {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-stage-outcome-'));
+  const write = (relative: string, body: string) => {
+    const filePath = path.join(root, relative);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, body);
+  };
+  try {
+    run(root, write);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
 
 describe('countsFromEngineSummary', () => {
   it('does not treat NOT_TESTED / REQUIRES_CONFIGURATION-only tallies as PASS counts', () => {
@@ -80,35 +95,22 @@ describe('resolveStageOutcome', () => {
   });
 
   it('opt-in smoke without summary is NOT_EXECUTED, not PASS', () => {
-    const summaryPath = path.join(PATHS.reports.smoke, 'summary.json');
-    const previous = fs.existsSync(summaryPath) ? fs.readFileSync(summaryPath) : null;
-    try {
-      if (fs.existsSync(summaryPath)) fs.unlinkSync(summaryPath);
+    withReportsRoot((reportsRoot) => {
       const outcome = resolveStageOutcome({
         key: 'smoke',
         processStatus: 'PASS',
         processFailed: false,
+        reportsRoot,
       });
       assert.equal(outcome.status, 'NOT_EXECUTED');
       assert.notEqual(outcome.status, 'PASS');
-    } finally {
-      if (previous) {
-        fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
-        fs.writeFileSync(summaryPath, previous);
-      }
-    }
+    });
   });
 
   it('propagates Postman summary REQUIRES_CONFIGURATION even when the process exited non-zero', () => {
-    const summaryPath = path.join(PATHS.reports.postman, 'summary.json');
-    const reportPath = path.join(PATHS.reports.postman, 'report.json');
-    const previousSummary = fs.existsSync(summaryPath) ? fs.readFileSync(summaryPath) : null;
-    const previousReport = fs.existsSync(reportPath) ? fs.readFileSync(reportPath) : null;
-    fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
-    try {
-      if (fs.existsSync(reportPath)) fs.unlinkSync(reportPath);
-      fs.writeFileSync(
-        summaryPath,
+    withReportsRoot((reportsRoot, write) => {
+      write(
+        'postman/summary.json',
         JSON.stringify({
           status: 'REQUIRES_CONFIGURATION',
           note: 'REQUIRES_CONFIGURATION: no documented API URL (set QA_API_URL or qa.config.json urls.api).',
@@ -119,30 +121,21 @@ describe('resolveStageOutcome', () => {
         key: 'api',
         processStatus: 'FAIL',
         processFailed: true,
+        reportsRoot,
       });
       assert.equal(outcome.status, 'REQUIRES_CONFIGURATION');
       assert.notEqual(outcome.status, 'FAIL');
       assert.notEqual(outcome.status, 'PASS');
       assert.notEqual(outcome.status, 'NOT_EXECUTED');
       assert.match(outcome.reason ?? '', /no documented API URL/i);
-    } finally {
-      if (previousSummary) fs.writeFileSync(summaryPath, previousSummary);
-      else fs.rmSync(summaryPath, { force: true });
-      if (previousReport) fs.writeFileSync(reportPath, previousReport);
-      else fs.rmSync(reportPath, { force: true });
-    }
+    });
   });
 
   it('keeps a genuine Postman FAIL when summary status is FAIL', () => {
-    const summaryPath = path.join(PATHS.reports.postman, 'summary.json');
-    const reportPath = path.join(PATHS.reports.postman, 'report.json');
-    const previousSummary = fs.existsSync(summaryPath) ? fs.readFileSync(summaryPath) : null;
-    const previousReport = fs.existsSync(reportPath) ? fs.readFileSync(reportPath) : null;
-    fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
-    try {
-      fs.writeFileSync(summaryPath, JSON.stringify({ status: 'FAIL', passed: false }));
-      fs.writeFileSync(
-        reportPath,
+    withReportsRoot((reportsRoot, write) => {
+      write('postman/summary.json', JSON.stringify({ status: 'FAIL', passed: false }));
+      write(
+        'postman/report.json',
         JSON.stringify({
           run: { summary: { tests: { executed: 4, failed: 2, passed: 2 } } },
         })
@@ -151,25 +144,18 @@ describe('resolveStageOutcome', () => {
         key: 'api',
         processStatus: 'FAIL',
         processFailed: true,
+        reportsRoot,
       });
       assert.equal(outcome.status, 'PARTIAL');
       assert.notEqual(outcome.status, 'REQUIRES_CONFIGURATION');
       assert.notEqual(outcome.status, 'PASS');
-    } finally {
-      if (previousSummary) fs.writeFileSync(summaryPath, previousSummary);
-      else fs.rmSync(summaryPath, { force: true });
-      if (previousReport) fs.writeFileSync(reportPath, previousReport);
-      else fs.rmSync(reportPath, { force: true });
-    }
+    });
   });
 
   it('opt-in smoke NOT_TESTED-only summary is not PASS; FAIL stays FAIL; PASS stays PASS', () => {
-    const summaryPath = path.join(PATHS.reports.smoke, 'summary.json');
-    const previous = fs.existsSync(summaryPath) ? fs.readFileSync(summaryPath) : null;
-    fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
-    try {
-      fs.writeFileSync(
-        summaryPath,
+    withReportsRoot((reportsRoot, write) => {
+      write(
+        'smoke/summary.json',
         JSON.stringify({
           passCount: 0,
           failCount: 0,
@@ -183,44 +169,35 @@ describe('resolveStageOutcome', () => {
         key: 'smoke',
         processStatus: 'PASS',
         processFailed: false,
+        reportsRoot,
       });
       assert.notEqual(gated.status, 'PASS');
       assert.ok(gated.status === 'NOT_EXECUTED' || gated.status === 'BLOCKED');
 
-      fs.writeFileSync(
-        summaryPath,
-        JSON.stringify({ passCount: 0, failCount: 2, notTestedCount: 1 })
-      );
+      write('smoke/summary.json', JSON.stringify({ passCount: 0, failCount: 2, notTestedCount: 1 }));
       const failed = resolveStageOutcome({
         key: 'smoke',
         processStatus: 'PASS',
         processFailed: false,
+        reportsRoot,
       });
       assert.equal(failed.status, 'FAIL');
 
-      fs.writeFileSync(
-        summaryPath,
-        JSON.stringify({ passCount: 3, failCount: 0, notTestedCount: 1 })
-      );
+      write('smoke/summary.json', JSON.stringify({ passCount: 3, failCount: 0, notTestedCount: 1 }));
       const passed = resolveStageOutcome({
         key: 'smoke',
         processStatus: 'PASS',
         processFailed: false,
+        reportsRoot,
       });
       assert.equal(passed.status, 'PASS');
-    } finally {
-      if (previous) fs.writeFileSync(summaryPath, previous);
-      else if (fs.existsSync(summaryPath)) fs.unlinkSync(summaryPath);
-    }
+    });
   });
 
   it('security stage counts FAIL findings so the stage is not PASS', () => {
-    const summaryPath = path.join(PATHS.reports.security, 'summary.json');
-    const previous = fs.existsSync(summaryPath) ? fs.readFileSync(summaryPath) : null;
-    fs.mkdirSync(path.dirname(summaryPath), { recursive: true });
-    try {
-      fs.writeFileSync(
-        summaryPath,
+    withReportsRoot((reportsRoot, write) => {
+      write(
+        'security/summary.json',
         JSON.stringify({
           pagesAnalyzed: 2,
           passCount: 1,
@@ -232,12 +209,24 @@ describe('resolveStageOutcome', () => {
         key: 'security',
         processStatus: 'PASS',
         processFailed: false,
+        reportsRoot,
       });
       assert.equal(outcome.status, 'PARTIAL');
       assert.notEqual(outcome.status, 'PASS');
-    } finally {
-      if (previous) fs.writeFileSync(summaryPath, previous);
-      else if (fs.existsSync(summaryPath)) fs.unlinkSync(summaryPath);
-    }
+    });
+  });
+
+  it('reads every artifact from reportsRoot, not the project reports/ folder', () => {
+    withReportsRoot((reportsRoot, write) => {
+      write('security/summary.json', JSON.stringify({ passCount: 2, failCount: 0 }));
+      const outcome = resolveStageOutcome({
+        key: 'security',
+        processStatus: 'PASS',
+        processFailed: false,
+        reportsRoot,
+      });
+      assert.equal(outcome.status, 'PASS');
+      assert.equal(outcome.executedCount, 2);
+    });
   });
 });

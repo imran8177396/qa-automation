@@ -74,14 +74,25 @@ export function countsFromEngineSummary(raw: CountHolder): ExecutedItemCounts {
   };
 }
 
-function optInEngineCounts(key: OptInStageKey): ExecutedItemCounts | null {
+type ReportPath = (absolute: string) => string;
+
+/** Re-roots a path under reports/ onto `reportsRoot`; paths outside reports/ are returned unchanged. */
+export function reportPathUnder(reportsRoot: string): ReportPath {
+  return (absolute) => {
+    const relative = path.relative(PATHS.reports.root, absolute);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) return absolute;
+    return path.join(reportsRoot, relative);
+  };
+}
+
+function optInEngineCounts(key: OptInStageKey, at: ReportPath): ExecutedItemCounts | null {
   const dir =
     key === 'smoke'
       ? PATHS.reports.smoke
       : key === 'regression'
         ? PATHS.reports.regression
         : PATHS.reports.localization;
-  const raw = readJsonIfExists<CountHolder>(path.join(dir, 'summary.json'));
+  const raw = readJsonIfExists<CountHolder>(at(path.join(dir, 'summary.json')));
   if (!raw) return null;
   return countsFromEngineSummary(raw);
 }
@@ -106,31 +117,35 @@ function numberCount(value: unknown): number | null {
  * Read executed-item counts from a stage's known artifact. Returns null when
  * the artifact is absent — callers must not invent a count.
  */
-export function readStageExecutedCounts(key: string): ExecutedItemCounts | null {
+export function readStageExecutedCounts(
+  key: string,
+  reportsRoot: string = PATHS.reports.root
+): ExecutedItemCounts | null {
+  const at = reportPathUnder(reportsRoot);
   switch (key) {
     case 'preflight': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.root, 'preflight.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.root, 'preflight.json')));
       const executedCount = arrayCount(raw?.checks);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'discovery': {
-      const raw = readJsonIfExists<CountHolder>(PATHS.discoveryFile);
+      const raw = readJsonIfExists<CountHolder>(at(PATHS.discoveryFile));
       const executedCount = arrayCount(raw?.pages);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'inventory': {
-      const raw = readJsonIfExists<CountHolder>(PATHS.inventoryFile);
+      const raw = readJsonIfExists<CountHolder>(at(PATHS.inventoryFile));
       const executedCount = arrayCount(raw?.elements);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'coverage-planning': {
-      const raw = readJsonIfExists<unknown[]>(PATHS.plannedChecksFile);
+      const raw = readJsonIfExists<unknown[]>(at(PATHS.plannedChecksFile));
       const executedCount = arrayCount(raw);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'e2e': {
-      const e2e = playwrightCounts(PLAYWRIGHT_SUITE_OUTPUT_PATHS.e2e);
-      const generated = playwrightCounts(PLAYWRIGHT_SUITE_OUTPUT_PATHS['generated-check']);
+      const e2e = playwrightCounts(at(PLAYWRIGHT_SUITE_OUTPUT_PATHS.e2e));
+      const generated = playwrightCounts(at(PLAYWRIGHT_SUITE_OUTPUT_PATHS['generated-check']));
       if (!e2e && !generated) return null;
       return {
         executedCount: (e2e?.executedCount ?? 0) + (generated?.executedCount ?? 0),
@@ -139,23 +154,23 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
       };
     }
     case 'visual':
-      return playwrightCounts(PLAYWRIGHT_SUITE_OUTPUT_PATHS.visual);
+      return playwrightCounts(at(PLAYWRIGHT_SUITE_OUTPUT_PATHS.visual));
     case 'responsive': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.responsive, 'findings.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.responsive, 'findings.json')));
       const executedCount = arrayCount(raw?.findings);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'cross-browser':
-      return playwrightCounts(PLAYWRIGHT_SUITE_OUTPUT_PATHS['cross-browser']);
+      return playwrightCounts(at(PLAYWRIGHT_SUITE_OUTPUT_PATHS['cross-browser']));
     case 'accessibility': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.accessibility, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.accessibility, 'summary.json')));
       const executedCount = numberCount(raw?.pagesAnalyzed);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'api': {
       const raw = readJsonIfExists<{
         run?: { summary?: { tests?: { executed?: number; failed?: number; passed?: number } } };
-      }>(path.join(PATHS.reports.postman, 'report.json'));
+      }>(at(path.join(PATHS.reports.postman, 'report.json')));
       const tests = raw?.run?.summary?.tests;
       if (!tests || typeof tests.executed !== 'number') return null;
       return {
@@ -165,7 +180,7 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
       };
     }
     case 'performance': {
-      const raw = readJsonIfExists<CountHolder>(PATHS.jmeterSummary);
+      const raw = readJsonIfExists<CountHolder>(at(PATHS.jmeterSummary));
       const executedCount = numberCount(raw?.requestCount) ?? arrayCount(raw?.samples);
       if (executedCount == null) return null;
       const failedCount = numberCount(raw?.failures) ?? 0;
@@ -173,7 +188,7 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
       return { executedCount, failedCount, passedCount };
     }
     case 'security': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.security, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.security, 'summary.json')));
       if (!raw) return null;
       const failedCount = numberCount(raw.failCount) ?? 0;
       const passedCount = numberCount(raw.passCount) ?? 0;
@@ -189,19 +204,19 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
     case 'smoke':
     case 'regression':
     case 'localization':
-      return optInEngineCounts(key);
+      return optInEngineCounts(key, at);
     case 'dependencies': {
       // Mirrors the 'security' case: executedCount is scope scanned, not a
       // pass/fail tally — the process exit code (processFailed) carries FAIL.
       const raw = readJsonIfExists<{ packagesScanned?: number; filesScanned?: number }>(
-        path.join(PATHS.reports.dependencies, 'summary.json')
+        at(path.join(PATHS.reports.dependencies, 'summary.json'))
       );
       if (!raw) return null;
       const executedCount = (raw.packagesScanned ?? 0) + (raw.filesScanned ?? 0);
       return executedCount <= 0 ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'seo': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.seo, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.seo, 'summary.json')));
       if (!raw) return null;
       const failedCount = numberCount(raw.failCount) ?? 0;
       const passedCount = numberCount(raw.passCount) ?? 0;
@@ -218,19 +233,19 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
       };
     }
     case 'content': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.content, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.content, 'summary.json')));
       const executedCount = numberCount(raw?.pagesAnalyzed);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'console-network': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.consoleNetwork, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.consoleNetwork, 'summary.json')));
       if (!raw) return null;
       const failedCount = numberCount(raw.failCount) ?? 0;
       const passedCount = numberCount(raw.passCount) ?? 0;
       return { executedCount: passedCount + failedCount, failedCount, passedCount };
     }
     case 'workflows': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.workflows, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.workflows, 'summary.json')));
       if (!raw) return null;
       const correlatedExecuted = numberCount(raw.correlatedExecuted);
       if (correlatedExecuted != null) {
@@ -246,13 +261,13 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'analyze': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.failures, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.failures, 'summary.json')));
       const executedCount = numberCount(raw?.analyzed);
       if (executedCount == null) return null;
       return { executedCount: 0, failedCount: 0, passedCount: 0, recorded: true, selectedCount: executedCount };
     }
     case 'retest': {
-      const raw = readJsonIfExists<CountHolder>(path.join(PATHS.reports.retest, 'summary.json'));
+      const raw = readJsonIfExists<CountHolder>(at(path.join(PATHS.reports.retest, 'summary.json')));
       if (!raw) return { executedCount: 0, failedCount: 0, passedCount: 0 };
       return {
         executedCount: numberCount(raw.executed) ?? 0,
@@ -264,28 +279,28 @@ export function readStageExecutedCounts(key: string): ExecutedItemCounts | null 
       };
     }
     case 'coverage': {
-      const raw = readJsonIfExists<{ items?: unknown[]; totals?: { testableItems?: number } }>(PATHS.coverageJsonFile);
+      const raw = readJsonIfExists<{ items?: unknown[]; totals?: { testableItems?: number } }>(at(PATHS.coverageJsonFile));
       const executedCount = arrayCount(raw?.items) ?? numberCount(raw?.totals?.testableItems);
       return executedCount == null ? null : { executedCount, failedCount: 0, passedCount: executedCount };
     }
     case 'allure': {
-      if (!allureResultsPresent(PATHS.allureResults)) {
+      if (!allureResultsPresent(at(PATHS.allureResults))) {
         return { executedCount: 0, failedCount: 0, passedCount: 0 };
       }
-      if (dirHasHtmlIndex(PATHS.allureReport)) {
+      if (dirHasHtmlIndex(at(PATHS.allureReport))) {
         return { executedCount: 1, failedCount: 0, passedCount: 1 };
       }
       return { executedCount: 0, failedCount: 0, passedCount: 0 };
     }
     case 'playwright-reports': {
-      const suites = listPlaywrightHtmlReports(PATHS.reports.playwright);
+      const suites = listPlaywrightHtmlReports(at(PATHS.reports.playwright));
       if (suites.length === 0) return { executedCount: 0, failedCount: 0, passedCount: 0 };
       return { executedCount: suites.length, failedCount: 0, passedCount: suites.length };
     }
     case 'report': {
-      const md = path.join(PATHS.reports.summary, 'final-qa-report.md');
+      const md = at(path.join(PATHS.reports.summary, 'final-qa-report.md'));
       const raw = readJsonIfExists<{ professionalError?: string | null }>(
-        path.join(PATHS.reports.summary, 'final-qa-report.json')
+        at(path.join(PATHS.reports.summary, 'final-qa-report.json'))
       );
       if (!raw && !fs.existsSync(md)) return null;
       return { executedCount: 1, failedCount: 0, passedCount: 1 };
@@ -299,7 +314,11 @@ export function resolveStageOutcome(input: {
   key: string;
   processStatus: StageStatus;
   processFailed: boolean;
+  /** Defaults to the project reports/ folder. */
+  reportsRoot?: string;
 }): { status: SuiteStatus; executedCount?: number; reason?: string } {
+  const reportsRoot = input.reportsRoot ?? PATHS.reports.root;
+  const at = reportPathUnder(reportsRoot);
   if (input.processStatus === 'INVALID') {
     return { status: 'INVALID' };
   }
@@ -308,10 +327,10 @@ export function resolveStageOutcome(input: {
   }
 
   if (input.key === 'allure') {
-    if (!allureResultsPresent(PATHS.allureResults)) {
+    if (!allureResultsPresent(at(PATHS.allureResults))) {
       return { status: 'NOT_EXECUTED', executedCount: 0 };
     }
-    if (dirHasHtmlIndex(PATHS.allureReport) && !input.processFailed) {
+    if (dirHasHtmlIndex(at(PATHS.allureReport)) && !input.processFailed) {
       return { status: 'PASS', executedCount: 1 };
     }
     return { status: 'BLOCKED' };
@@ -321,7 +340,7 @@ export function resolveStageOutcome(input: {
   // Prefer that status over exit-code → FAIL / missing report.json → FAIL.
   if (input.key === 'api') {
     const postmanSummary = readJsonIfExists<{ status?: string; note?: string }>(
-      path.join(PATHS.reports.postman, 'summary.json')
+      at(path.join(PATHS.reports.postman, 'summary.json'))
     );
     if (postmanSummary?.status === 'REQUIRES_CONFIGURATION') {
       return {
@@ -335,13 +354,13 @@ export function resolveStageOutcome(input: {
   // JMeter liveness/smoke is never a product PASS — prefer artifact status when RECORDED /
   // REQUIRES_CONFIGURATION / BLOCKED so exit 0 with samples does not look like PASS here.
   if (input.key === 'performance') {
-    const jmeter = readJsonIfExists<{ status?: string }>(PATHS.jmeterSummary);
+    const jmeter = readJsonIfExists<{ status?: string }>(at(PATHS.jmeterSummary));
     const raw = (jmeter?.status ?? '').trim();
     if (raw === 'REQUIRES_CONFIGURATION') {
       return { status: 'REQUIRES_CONFIGURATION', executedCount: 0 };
     }
     if (raw === 'RECORDED' || raw === 'met') {
-      const counts = readStageExecutedCounts(input.key);
+      const counts = readStageExecutedCounts(input.key, reportsRoot);
       return {
         status: 'RECORDED',
         executedCount: counts?.executedCount ?? 0,
@@ -352,7 +371,7 @@ export function resolveStageOutcome(input: {
     }
   }
 
-  const counts = readStageExecutedCounts(input.key);
+  const counts = readStageExecutedCounts(input.key, reportsRoot);
   if (!counts) {
     if (input.processFailed) return { status: 'FAIL' };
     // Opt-in engines: missing summary + exit 0 is not an unqualified PASS.

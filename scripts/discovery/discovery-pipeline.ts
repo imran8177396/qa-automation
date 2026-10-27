@@ -25,9 +25,16 @@ export interface PhasedDiscoveryOutcome {
   credentialsSource: CredentialSource;
 }
 
+/** Where the pipeline writes its side artifacts. Defaults are the project reports/ file and auth session folder. */
+export interface PhasedDiscoveryOutputs {
+  publicClassificationFile?: string;
+  sessionDir?: string;
+}
+
 export async function runPhasedDiscovery(
   seedUrl: string,
-  options: CrawlOptions
+  options: CrawlOptions,
+  outputs: PhasedDiscoveryOutputs = {}
 ): Promise<PhasedDiscoveryOutcome> {
   let credentialsSource: CredentialSource = 'none';
   logStep('Public discovery (unauthenticated crawl pass)');
@@ -38,7 +45,7 @@ export async function runPhasedDiscovery(
   });
 
   logStep('Public website classification (interim — final plan waits for merge + inventory)');
-  writePublicClassification(publicResult);
+  writePublicClassification(publicResult, undefined, outputs.publicClassificationFile);
 
   logStep('Authentication detection recorded on public discovery pages');
 
@@ -83,7 +90,7 @@ export async function runPhasedDiscovery(
   if (origin) {
     const authConfig = resolveAuthConfig(loadConfig().auth);
     persistSessionWithBinding(
-      authConfig.sessionDir,
+      outputs.sessionDir ?? authConfig.sessionDir,
       authConfig.sessionProfile,
       authResult.storageState,
       origin

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { readJsonIfExists, writeJson } from '../discovery/write-json';
 import { PATHS } from '../lib/paths';
 import { HEAVY_PERFORMANCE_PROFILES } from './plans';
@@ -24,10 +25,20 @@ export function writePerformanceStageSummary(input?: {
   command?: string;
   authorizeHeavy?: boolean;
   profile?: string;
+  /** Default to the project reports/ files. */
+  paths?: {
+    uiSummary?: string;
+    jmeterSummary?: string;
+    lighthouseSummary?: string;
+    stageSummary?: string;
+  };
 }): PerformanceStageSummary {
-  const ui = readJsonIfExists<UiPerformanceSummary>(PATHS.uiPerformanceSummary);
-  const jmeter = readJsonIfExists<PerformanceSummary>(PATHS.jmeterSummary);
-  const lighthouse = readJsonIfExists<LighthouseSummaryLike>(PATHS.lighthouseSummary);
+  const stagePath = input?.paths?.stageSummary ?? PATHS.performanceStageSummary;
+  const ui = readJsonIfExists<UiPerformanceSummary>(input?.paths?.uiSummary ?? PATHS.uiPerformanceSummary);
+  const jmeter = readJsonIfExists<PerformanceSummary>(input?.paths?.jmeterSummary ?? PATHS.jmeterSummary);
+  const lighthouse = readJsonIfExists<LighthouseSummaryLike>(
+    input?.paths?.lighthouseSummary ?? PATHS.lighthouseSummary
+  );
   const stage: PerformanceStageSummary = {
     ranAt: new Date().toISOString(),
     command: input?.command ?? 'npm run test:performance',
@@ -51,7 +62,7 @@ export function writePerformanceStageSummary(input?: {
       artifact: 'reports/lighthouse/summary.json',
     },
   };
-  fs.mkdirSync(PATHS.reports.performance, { recursive: true });
-  writeJson(PATHS.performanceStageSummary, stage);
+  fs.mkdirSync(path.dirname(stagePath), { recursive: true });
+  writeJson(stagePath, stage);
   return stage;
 }

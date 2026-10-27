@@ -4,7 +4,7 @@ import { readJsonIfExists, writeJson } from '../discovery/write-json';
 import { PATHS } from '../lib/paths';
 import { isSuiteStatus, type SuiteStatus } from '../lib/suite-status';
 import { buildStages } from './stages';
-import { readStageExecutedCounts, resolveStageOutcome } from './stage-outcome';
+import { readStageExecutedCounts, reportPathUnder, resolveStageOutcome } from './stage-outcome';
 import type { OrchestratorSummary, StageDefinition, StageResult } from './types';
 
 export interface OrchestratorStaleness {
@@ -120,7 +120,11 @@ function stamp(): string {
  * Resolve one stage status from on-disk suite artifacts only.
  * Never invents PASS for missing evidence. Does not rewrite the original orch summary.
  */
-export function resolveStageStatusFromArtifacts(stage: StageDefinition): StageResult {
+export function resolveStageStatusFromArtifacts(
+  stage: StageDefinition,
+  reportsRoot: string = PATHS.reports.root
+): StageResult {
+  const at = reportPathUnder(reportsRoot);
   const now = stamp();
   const base: StageResult = {
     id: stage.id,
@@ -148,7 +152,7 @@ export function resolveStageStatusFromArtifacts(stage: StageDefinition): StageRe
   // Prefer explicit engine summaries that already carry honest non-PASS statuses.
   if (stage.key === 'api') {
     const summary = readJsonIfExists<{ status?: string; note?: string }>(
-      path.join(PATHS.reports.postman, 'summary.json')
+      at(path.join(PATHS.reports.postman, 'summary.json'))
     );
     if (summary?.status === 'REQUIRES_CONFIGURATION') {
       return {
@@ -163,6 +167,7 @@ export function resolveStageStatusFromArtifacts(stage: StageDefinition): StageRe
         key: 'api',
         processStatus: 'FAIL',
         processFailed: true,
+        reportsRoot,
       });
       return {
         ...base,
@@ -175,12 +180,13 @@ export function resolveStageStatusFromArtifacts(stage: StageDefinition): StageRe
   }
 
   if (stage.key === 'performance') {
-    const jmeter = readJsonIfExists<{ status?: string; targetSource?: string }>(PATHS.jmeterSummary);
+    const jmeter = readJsonIfExists<{ status?: string; targetSource?: string }>(at(PATHS.jmeterSummary));
     if (jmeter?.status) {
       const outcome = resolveStageOutcome({
         key: 'performance',
         processStatus: jmeter.status === 'breached' ? 'FAIL' : 'PASS',
         processFailed: jmeter.status === 'breached' || jmeter.status === 'FAIL',
+        reportsRoot,
       });
       return {
         ...base,
@@ -195,7 +201,7 @@ export function resolveStageStatusFromArtifacts(stage: StageDefinition): StageRe
     }
   }
 
-  const counts = readStageExecutedCounts(stage.key);
+  const counts = readStageExecutedCounts(stage.key, reportsRoot);
   if (!counts) {
     return base;
   }
@@ -205,6 +211,7 @@ export function resolveStageStatusFromArtifacts(stage: StageDefinition): StageRe
     key: stage.key,
     processStatus: processFailed ? 'FAIL' : 'PASS',
     processFailed,
+    reportsRoot,
   });
   const status: SuiteStatus = isSuiteStatus(outcome.status) ? outcome.status : 'NOT_EXECUTED';
   return {
@@ -258,16 +265,21 @@ function rollupNames(stages: StageResult[]): {
  */
 export function writeReconciledOrchestratorSummary(options?: {
   expectedStages?: StageDefinition[];
+  /** Defaults to the project reports/ folder; both inputs and the output live under it. */
+  reportsRoot?: string;
 }): ReconciledOrchestratorSummary {
   const expectedStages = options?.expectedStages ?? buildStages();
+  const reportsRoot = options?.reportsRoot ?? PATHS.reports.root;
+  const at = reportPathUnder(reportsRoot);
   const original = readJsonIfExists<OrchestratorSummary>(
-    path.join(PATHS.reports.orchestrator, 'summary.json')
+    at(path.join(PATHS.reports.orchestrator, 'summary.json'))
   );
   const staleness = detectOrchestratorStaleness({
     original,
     expectedStageCount: expectedStages.length,
+    newestSuiteArtifactAt: newestSuiteArtifactIso(SUITE_ARTIFACT_PATHS_FOR_STALENESS.map(at)),
   });
-  const stages = expectedStages.map((stage) => resolveStageStatusFromArtifacts(stage));
+  const stages = expectedStages.map((stage) => resolveStageStatusFromArtifacts(stage, reportsRoot));
   // Prefer original stage rows when the orch run recorded them (same key) — do not erase FAIL.
   const originalByKey = new Map((original?.stages ?? []).map((row) => [row.key, row]));
   const merged = stages.map((reconciled) => {
@@ -306,8 +318,9 @@ export function writeReconciledOrchestratorSummary(options?: {
     overallStatus: names.overallStatus,
   };
 
-  fs.mkdirSync(PATHS.reports.orchestrator, { recursive: true });
-  writeJson(PATHS.orchestratorReconciledSummary, document);
+  const outputPath = at(PATHS.orchestratorReconciledSummary);
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  writeJson(outputPath, document);
   return document;
 }
 
