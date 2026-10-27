@@ -22,7 +22,7 @@ import {
   uiExecutionPassRate,
   type LabelledPassRate,
 } from '../pass-rate';
-import { readCanonicalSummary } from '../../core/results/persist';
+import { canonicalUnavailableReason, readCanonicalSummary } from '../../core/results/persist';
 import { formatLabelledPassRate } from './format-pass-rate';
 import { collectRunProvenance, provenanceAsRows, type RunProvenance } from './provenance';
 import { formatIsoOffset, reportTimezoneLabel, toIsoOffset } from './timestamps';
@@ -1584,11 +1584,19 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
 
   const crossSuitePath = path.join(PATHS.reports.quality, 'cross-suite.json');
   const crossSuite = readJsonIfExists<CrossSuiteReport>(crossSuitePath);
-  const canonicalSummary = readCanonicalSummary();
+  const storedCanonicalSummary = readCanonicalSummary();
+  const canonicalUnavailable = storedCanonicalSummary
+    ? canonicalUnavailableReason(storedCanonicalSummary, { executionId: loadExecutionIdentity()?.executionId })
+    : null;
+  const canonicalSummary = canonicalUnavailable ? null : storedCanonicalSummary;
   const productRate = canonicalSummary
     ? productPassRate({ passed: canonicalSummary.passedCount, failedProduct: canonicalSummary.failedProductCount })
     : null;
-  const productPassFormatted = productRate ? formatLabelledPassRate(productRate) : NOT_AVAILABLE;
+  const productPassFormatted = productRate
+    ? formatLabelledPassRate(productRate)
+    : canonicalUnavailable
+      ? `CANONICAL DATA UNAVAILABLE: ${canonicalUnavailable}`
+      : NOT_AVAILABLE;
 
   const qualityCheckRecords = evaluateQualityChecks({
     seo: {

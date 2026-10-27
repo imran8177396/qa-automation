@@ -14,7 +14,7 @@ import { buildMasterReportModel, type MasterReportModel } from '../lib/qa-report
 import { generateMasterReportHtml } from '../lib/qa-report/master-report-html';
 import { writeReconciledOrchestratorSummary } from '../orchestrator/reconcile-orchestrator-summary';
 import { writePdfBesideHtml } from './write-report-pdf';
-import { readCanonicalStore, readCanonicalSummary } from '../core/results/persist';
+import { canonicalUnavailableReason, readCanonicalStore, readCanonicalSummary } from '../core/results/persist';
 import { buildFindingsCatalog } from './findings-catalog';
 import { validateReportIntegrity } from './report-integrity';
 import { buildExecutiveReport, renderExecutiveReportHtml } from './executive-report';
@@ -59,8 +59,14 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
     preferHistoryModules: input.preferHistoryModules,
   });
   const reportsRoot = path.resolve(input.reportsRoot ?? PATHS.reports.root);
-  const canonical = readCanonicalStore(path.join(reportsRoot, 'orchestrator', 'canonical-results.json'));
-  const canonicalSummary = readCanonicalSummary(path.join(reportsRoot, 'orchestrator', 'canonical-summary.json'));
+  const storedSummary = readCanonicalSummary(path.join(reportsRoot, 'orchestrator', 'canonical-summary.json'));
+  const canonicalUnavailable = storedSummary
+    ? canonicalUnavailableReason(storedSummary, { reportsRoot, executionId: identity?.executionId })
+    : null;
+  const canonical = canonicalUnavailable
+    ? null
+    : readCanonicalStore(path.join(reportsRoot, 'orchestrator', 'canonical-results.json'));
+  const canonicalSummary = canonicalUnavailable ? null : storedSummary;
   const catalog = buildFindingsCatalog(canonical);
   const integrity = validateReportIntegrity({
     catalog,
@@ -83,7 +89,9 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
           { id: 'flakyTestRate', display: canonicalSummary.metrics.flakyTestRate.display },
         ]
       : [],
-    limitations: [catalog.reason],
+    limitations: canonicalUnavailable
+      ? [`CANONICAL DATA UNAVAILABLE: ${canonicalUnavailable}. Run npm run analyze:failures.`, catalog.reason]
+      : [catalog.reason],
   });
   const html = generateMasterReportHtml(model);
 

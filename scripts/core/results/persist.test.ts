@@ -4,8 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { buildCanonicalAttempt } from './identity';
-import { buildCanonicalStore, readCanonicalStore, readCanonicalSummary, writeCanonicalStore } from './persist';
-import { CANONICAL_RESULT_SCHEMA } from './types';
+import {
+  buildCanonicalStore,
+  canonicalUnavailableReason,
+  readCanonicalStore,
+  readCanonicalSummary,
+  writeCanonicalStore,
+} from './persist';
+import { CANONICAL_RESULT_SCHEMA, type CanonicalRunSummary } from './types';
 
 describe('canonical JSON persistence', () => {
   it('round-trips a store and derives summary from outcomes', () => {
@@ -46,5 +52,69 @@ describe('canonical JSON persistence', () => {
     const file = path.join(dir, 'canonical-summary.json');
     fs.writeFileSync(file, JSON.stringify({ schema: 'other', byStatus: {} }), 'utf8');
     assert.equal(readCanonicalSummary(file), null);
+  });
+});
+
+describe('canonicalUnavailableReason', () => {
+  const summaryAt = (generatedAt: Date, runId = 'RUN-1') =>
+    ({ schema: CANONICAL_RESULT_SCHEMA, generatedAt: generatedAt.toISOString(), runId, byStatus: {} }) as unknown as CanonicalRunSummary;
+
+  function withReportsRoot(run: (reportsRoot: string, write: (relative: string, body: unknown) => void) => void): void {
+    const reportsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-canonical-current-'));
+    const write = (relative: string, body: unknown) => {
+      const file = path.join(reportsRoot, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(body), 'utf8');
+    };
+    try {
+      run(reportsRoot, write);
+    } finally {
+      fs.rmSync(reportsRoot, { recursive: true, force: true });
+    }
+  }
+
+  it('accepts a summary for the current run built after the Playwright results', () => {
+    withReportsRoot((reportsRoot, write) => {
+      write('playwright/responsive/results.json', { suites: [] });
+      const later = new Date(Date.now() + 60_000);
+      assert.equal(canonicalUnavailableReason(summaryAt(later), { reportsRoot, executionId: 'RUN-1' }), null);
+    });
+  });
+
+  it('rejects a summary that belongs to another run', () => {
+    withReportsRoot((reportsRoot) => {
+      const reason = canonicalUnavailableReason(summaryAt(new Date(), 'RUN-OLD'), { reportsRoot, executionId: 'RUN-1' });
+      assert.match(reason ?? '', /belongs to run RUN-OLD, not the current run RUN-1/);
+    });
+  });
+
+  it('rejects a summary older than a Playwright results file of the same run', () => {
+    withReportsRoot((reportsRoot, write) => {
+      write('playwright/responsive/results.json', { suites: [] });
+      const earlier = new Date(Date.now() - 60 * 60_000);
+      const reason = canonicalUnavailableReason(summaryAt(earlier), { reportsRoot, executionId: 'RUN-1' });
+      assert.match(reason ?? '', /is older than playwright[\\/]responsive[\\/]results\.json/);
+    });
+  });
+
+  it('reports a missing summary', () => {
+    withReportsRoot((reportsRoot) => {
+      assert.equal(canonicalUnavailableReason(null, { reportsRoot, executionId: 'RUN-1' }), 'canonical-summary.json is missing');
+    });
+  });
+
+  it('uses the orchestrator UNAVAILABLE record for the current run only', () => {
+    withReportsRoot((reportsRoot, write) => {
+      const later = new Date(Date.now() + 60_000);
+      write('orchestrator/summary.json', {
+        executionId: 'RUN-1',
+        canonical: { status: 'UNAVAILABLE', reason: 'Canonical rebuild failed: disk full' },
+      });
+      assert.equal(
+        canonicalUnavailableReason(summaryAt(later), { reportsRoot, executionId: 'RUN-1' }),
+        'Canonical rebuild failed: disk full'
+      );
+      assert.equal(canonicalUnavailableReason(summaryAt(later, 'RUN-2'), { reportsRoot, executionId: 'RUN-2' }), null);
+    });
   });
 });

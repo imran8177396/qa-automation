@@ -1,5 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { writeJson, readJsonIfExists } from '../../discovery/write-json';
 import { PATHS } from '../../lib/paths';
+import { PLAYWRIGHT_SUITE_OUTPUT_PATHS } from '../../lib/playwright-suites';
+import { reportPathUnder } from '../../orchestrator/stage-outcome';
+import type { OrchestratorSummary } from '../../orchestrator/types';
 import { DEFAULT_PROJECT_ID } from '../platform/project';
 import { CANONICAL_RESULT_SCHEMA, type CanonicalAttempt, type CanonicalResultStore, type CanonicalRunSummary } from './types';
 import { insertAttempt, attemptsFromStore } from './constraints';
@@ -101,4 +106,38 @@ export function readCanonicalSummary(filePath = PATHS.canonicalSummaryFile): Can
   const raw = readJsonIfExists<CanonicalRunSummary>(filePath);
   if (!raw || raw.schema !== CANONICAL_RESULT_SCHEMA || !raw.byStatus) return null;
   return raw;
+}
+
+/**
+ * Why the canonical summary must not be used for the current run, or null when it may.
+ * Inputs are the Playwright results files only: reports written after the rebuild are always newer.
+ */
+export function canonicalUnavailableReason(
+  summary: CanonicalRunSummary | null,
+  options: { reportsRoot?: string; executionId?: string | null } = {}
+): string | null {
+  const reportsRoot = options.reportsRoot ?? PATHS.reports.root;
+  const at = reportPathUnder(reportsRoot);
+  const executionId = options.executionId?.trim() || null;
+  const orchestrator = readJsonIfExists<OrchestratorSummary>(path.join(reportsRoot, 'orchestrator', 'summary.json'));
+  if (
+    orchestrator?.canonical?.status === 'UNAVAILABLE' &&
+    (!executionId || !orchestrator.executionId || orchestrator.executionId === executionId)
+  ) {
+    return orchestrator.canonical.reason ?? 'Canonical rebuild failed';
+  }
+  if (!summary) return 'canonical-summary.json is missing';
+  if (executionId && summary.runId && summary.runId !== executionId) {
+    return `canonical-summary.json belongs to run ${summary.runId}, not the current run ${executionId}`;
+  }
+  const builtAt = Date.parse(summary.generatedAt);
+  if (Number.isNaN(builtAt)) return 'canonical-summary.json has no valid generatedAt';
+  for (const input of Object.values(PLAYWRIGHT_SUITE_OUTPUT_PATHS).map(at)) {
+    if (!fs.existsSync(input)) continue;
+    const writtenAt = fs.statSync(input).mtime;
+    if (writtenAt.getTime() > builtAt) {
+      return `canonical-summary.json (built ${summary.generatedAt}) is older than ${path.relative(reportsRoot, input)} (written ${writtenAt.toISOString()})`;
+    }
+  }
+  return null;
 }

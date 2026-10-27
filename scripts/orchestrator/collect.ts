@@ -117,7 +117,6 @@ export function writeOrchestratorArtifacts(input: {
   const dir = PATHS.reports.orchestrator;
   fs.mkdirSync(dir, { recursive: true });
   fs.mkdirSync(PATHS.reports.summary, { recursive: true });
-  writeJson(path.join(dir, 'summary.json'), summary);
   writeJson(path.join(dir, 'timeline.json'), timeline);
   writeJson(PATHS.orchestratorQualityGate, qualityGate);
   writeJson(PATHS.orchestratorUniversalFlow, universalFlow);
@@ -130,9 +129,13 @@ export function writeOrchestratorArtifacts(input: {
       runId: summary.executionId,
       targetUrl: input.url,
     });
-  } catch {
-    /* Canonical store is additive; collect still writes orchestrator summary. */
+    summary.canonical = { status: 'AVAILABLE' };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`Canonical rebuild failed: ${message}. Canonical data is UNAVAILABLE for this run.`);
+    summary.canonical = { status: 'UNAVAILABLE', reason: `Canonical rebuild failed: ${message}` };
   }
+  writeJson(path.join(dir, 'summary.json'), summary);
   writeJson(path.join(PATHS.reports.summary, 'qa-all.json'), summary);
   fs.writeFileSync(path.join(dir, 'universal-qa-flow.md'), formatUniversalQaFlowMarkdown(universalFlow), 'utf8');
   fs.writeFileSync(path.join(dir, 'quality-gate.md'), `${formatQualityGateBanner(qualityGate).trim()}\n`, 'utf8');

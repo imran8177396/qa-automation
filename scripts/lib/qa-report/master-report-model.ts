@@ -32,7 +32,7 @@ import type { AuthenticationCoverageReport } from '../../coverage/authentication
 import type { AuthenticationOrchestrationRecord } from '../../orchestrator/authentication-integration';
 import { buildAuthenticationSectionBody } from './master-report-authentication';
 import { buildIntelligenceSectionBody } from './master-report-intelligence';
-import { readCanonicalSummary } from '../../core/results/persist';
+import { canonicalUnavailableReason, readCanonicalSummary } from '../../core/results/persist';
 import { findingCountGap, recordedFindings } from './module-findings';
 import { buildTargetPolicy, executionBelongsToProject, redactReportText } from '../../core/target-policy/policy';
 import { rebuildCanonicalResultsFromDisk } from '../../core/results/collect';
@@ -244,19 +244,29 @@ function loadCanonicalSummaryForReport(
   ctx: ArtifactCtx,
   executionId: string,
   baseUrl: string
-): CanonicalRunSummary | null {
+): { canonical: CanonicalRunSummary | null; unavailableReason: string | null } {
+  const current = (canonical: CanonicalRunSummary | null) => {
+    const unavailableReason = canonicalUnavailableReason(canonical, {
+      reportsRoot: ctx.reportsRoot,
+      executionId: executionId !== NOT_AVAILABLE ? executionId : null,
+    });
+    return { canonical: unavailableReason ? null : canonical, unavailableReason };
+  };
   const local = readCanonicalSummary(path.join(ctx.reportsRoot, 'orchestrator', 'canonical-summary.json'));
-  if (local) return local;
-  if (path.resolve(ctx.reportsRoot) !== path.resolve(PATHS.reports.root)) return null;
+  if (local) return current(local);
+  if (path.resolve(ctx.reportsRoot) !== path.resolve(PATHS.reports.root)) return { canonical: null, unavailableReason: null };
   const existing = readCanonicalSummary();
-  if (existing) return existing;
+  if (existing) return current(existing);
   try {
-    return rebuildCanonicalResultsFromDisk({
-      runId: executionId !== NOT_AVAILABLE ? executionId : undefined,
-      targetUrl: baseUrl !== NOT_AVAILABLE ? baseUrl : undefined,
-    }).summary;
+    return {
+      canonical: rebuildCanonicalResultsFromDisk({
+        runId: executionId !== NOT_AVAILABLE ? executionId : undefined,
+        targetUrl: baseUrl !== NOT_AVAILABLE ? baseUrl : undefined,
+      }).summary,
+      unavailableReason: null,
+    };
   } catch {
-    return null;
+    return { canonical: null, unavailableReason: null };
   }
 }
 
@@ -603,7 +613,7 @@ export function buildMasterReportModel(input: BuildMasterReportInput = {}): Mast
   const qualityGate = loadQualityGate(ctx);
   const failures = loadFailures(ctx);
   const retest = loadRetest(ctx);
-  const canonical = loadCanonicalSummaryForReport(ctx, executionId, baseUrl);
+  const { canonical, unavailableReason: canonicalUnavailable } = loadCanonicalSummaryForReport(ctx, executionId, baseUrl);
   const summary = buildMasterNormalizedSummary({
     coverage,
     qualityGate,
@@ -611,6 +621,7 @@ export function buildMasterReportModel(input: BuildMasterReportInput = {}): Mast
     failures,
     retest,
     canonical,
+    canonicalUnavailable,
     moduleFindings: collectModuleFindings(ctx),
     projectName,
     baseUrl,
@@ -911,7 +922,7 @@ function buildExecutiveSummary(
     dataAvailable: true,
     unavailableReason: '',
     summaryText: shared.summary.release.headline,
-    paragraphs: shared.summary.networkNotice ? [shared.summary.networkNotice] : [],
+    paragraphs: [shared.summary.canonicalNotice, shared.summary.networkNotice].filter((row): row is string => Boolean(row)),
     fields: [
       { label: 'Total Tests', value: asCount(kpis.totalTests) },
       { label: 'Executed', value: asCount(kpis.executed) },

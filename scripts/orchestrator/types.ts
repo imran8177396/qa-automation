@@ -95,6 +95,11 @@ export interface OrchestratorSummary {
     block: boolean;
     reasons: string[];
   };
+  /** UNAVAILABLE when the canonical rebuild failed; reports must not use older canonical data then. */
+  canonical?: {
+    status: 'AVAILABLE' | 'UNAVAILABLE';
+    reason?: string;
+  };
 }
 
 export const ORCHESTRATOR_DISCLAIMER =

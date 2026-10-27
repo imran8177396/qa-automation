@@ -257,6 +257,8 @@ export interface MasterSummarySources {
   limitations: string[];
   coverageFormula: string;
   canonical?: CanonicalRunSummary | null;
+  /** Why canonical data was not used for this run; null when it was used or never existed. */
+  canonicalUnavailable?: string | null;
   /** Defaults to config/remediation.json. */
   remediation?: RemediationConfig;
 }
@@ -267,6 +269,8 @@ export interface MasterNormalizedSummary {
   release: MasterReleaseStatus;
   /** Shown near the top of the summary when failures were owned by NETWORK; null otherwise. */
   networkNotice: string | null;
+  /** Shown near the top of the summary when canonical data could not be used for this run. */
+  canonicalNotice: string | null;
   keyFindings: MasterKeyFinding[];
   defects: MasterDefect[];
   defectsByGroup: Record<MasterDefect['group'], MasterDefect[]>;
@@ -952,6 +956,9 @@ export function buildMasterNormalizedSummary(input: MasterSummarySources): Maste
     cover: buildCover(input, release),
     release,
     networkNotice: buildNetworkNotice(input.failures),
+    canonicalNotice: input.canonicalUnavailable
+      ? `CANONICAL DATA UNAVAILABLE: ${input.canonicalUnavailable}. Run npm run analyze:failures.`
+      : null,
     keyFindings,
     defects,
     defectsByGroup,
