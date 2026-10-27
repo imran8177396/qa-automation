@@ -494,7 +494,7 @@ export function printCoverageSummary(report: CoverageReport): void {
   console.log(`complete           ${t.complete ? 'yes' : 'no'}  (do not claim 100% product coverage without evidence)`);
   console.log(`scenario coverage  ${t.scenarioCoveragePercent}%   (${t.testedScenarios}/${t.executableScenarios})`);
   console.log(
-    `pass rate          ${t.passRatePercent == null ? 'no executions' : `${t.passRatePercent}%`}  (not coverage)`
+    `inventory executions passed / executed  ${t.passRatePercent == null ? 'no executions' : `${t.passRatePercent}%`}  (not coverage, not the pass rate)`
   );
   const element = report.formula.figures.elementCoverage;
   const functional = report.formula.figures.functionalAreaCoverage;
