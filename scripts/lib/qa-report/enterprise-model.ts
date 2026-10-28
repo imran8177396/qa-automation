@@ -22,7 +22,7 @@ import {
   uiExecutionPassRate,
   type LabelledPassRate,
 } from '../pass-rate';
-import { canonicalUnavailableReason, readCanonicalSummary } from '../../core/results/persist';
+import { canonicalMixedRunsLine, canonicalUnavailableReason, readCanonicalSummary } from '../../core/results/persist';
 import { formatLabelledPassRate } from './format-pass-rate';
 import { collectRunProvenance, provenanceAsRows, type RunProvenance } from './provenance';
 import { formatIsoOffset, reportTimezoneLabel, toIsoOffset } from './timestamps';
@@ -1592,8 +1592,9 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
   const productRate = canonicalSummary
     ? productPassRate({ passed: canonicalSummary.passedCount, failedProduct: canonicalSummary.failedProductCount })
     : null;
+  const mixedRuns = canonicalMixedRunsLine(canonicalSummary);
   const productPassFormatted = productRate
-    ? formatLabelledPassRate(productRate)
+    ? `${formatLabelledPassRate(productRate)}${mixedRuns ? ` — ${mixedRuns}` : ''}`
     : canonicalUnavailable
       ? `CANONICAL DATA UNAVAILABLE: ${canonicalUnavailable}`
       : NOT_AVAILABLE;

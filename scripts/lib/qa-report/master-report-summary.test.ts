@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { CoverageSummary } from '../../coverage/types';
+import type { CanonicalRunSummary, CanonicalSourceRun } from '../../core/results/types';
 import {
   UNCLASSIFIED_SEVERITY,
   buildDomainMatrix,
@@ -245,6 +246,82 @@ describe('master report normalized summary', () => {
 
   it('has no network notice when no failure is owned by NETWORK', () => {
     assert.equal(buildMasterNormalizedSummary(sources()).networkNotice, null);
+  });
+
+  describe('canonical notice for mixed runs', () => {
+    const RUN = 'QA-Automation_2026-10-21_11-50-09_PKT';
+    const canonicalWith = (entries: CanonicalSourceRun[]): CanonicalRunSummary => ({
+      schema: 'canonical-results/v1',
+      generatedAt: '2026-10-27T07:16:40.901Z',
+      projectId: 'default',
+      environmentId: 'development',
+      runId: RUN,
+      targetUrl: 'https://example.test/',
+      attemptCount: 7,
+      testCaseCount: 7,
+      byStatus: {
+        PASSED: 5,
+        FAILED_PRODUCT: 2,
+        ERROR_AUTOMATION: 0,
+        ERROR_ENVIRONMENT: 0,
+        BLOCKED: 0,
+        SKIPPED: 0,
+        NOT_APPLICABLE: 0,
+        NOT_EXECUTED: 0,
+        NEEDS_REVIEW: 0,
+      },
+      executedCount: 7,
+      passedCount: 5,
+      failedProductCount: 2,
+      errorAutomationCount: 0,
+      errorEnvironmentCount: 0,
+      blockedCount: 0,
+      skippedCount: 0,
+      notApplicableCount: 0,
+      notExecutedCount: 0,
+      needsReviewCount: 0,
+      productPassRatePercent: 71.4,
+      productPassRateNumerator: 5,
+      productPassRateDenominator: 7,
+      notes: [],
+      sources: entries,
+    });
+    const e2e: CanonicalSourceRun = {
+      suite: 'e2e',
+      path: 'reports/playwright/e2e/results.json',
+      startedAt: '2026-10-21T06:52:06.060Z',
+      runId: RUN,
+      inCurrentRun: true,
+    };
+    const responsive: CanonicalSourceRun = {
+      suite: 'responsive',
+      path: 'reports/playwright/responsive/results.json',
+      startedAt: '2026-10-27T06:35:10.824Z',
+      runId: 'standalone run started 2026-10-27T06:35:10Z',
+      inCurrentRun: false,
+    };
+
+    it('shows one MIXED RUNS line and leaves the pass rate and counts unchanged', () => {
+      const summary = buildMasterNormalizedSummary(sources({ canonical: canonicalWith([e2e, responsive]) }));
+      assert.equal(summary.canonicalNotice, 'MIXED RUNS: responsive from standalone run started 2026-10-27T06:35:10Z');
+      assert.equal(summary.kpis.passRatePercent, 71.4);
+      assert.equal(summary.kpis.passed, 5);
+      assert.equal(summary.kpis.failed, 2);
+    });
+
+    it('has no canonical notice when every suite is from the current run', () => {
+      assert.equal(buildMasterNormalizedSummary(sources({ canonical: canonicalWith([e2e]) })).canonicalNotice, null);
+    });
+
+    it('shows CANONICAL DATA UNAVAILABLE instead of MIXED RUNS when the data cannot be used', () => {
+      const summary = buildMasterNormalizedSummary(
+        sources({ canonical: null, canonicalUnavailable: 'Canonical rebuild failed: bad JSON' })
+      );
+      assert.equal(
+        summary.canonicalNotice,
+        'CANONICAL DATA UNAVAILABLE: Canonical rebuild failed: bad JSON. Run npm run analyze:failures.'
+      );
+    });
   });
 
   it('turns a mapped rule into an action with affected URLs and a concrete fix', () => {

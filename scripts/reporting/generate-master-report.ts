@@ -14,7 +14,12 @@ import { buildMasterReportModel, type MasterReportModel } from '../lib/qa-report
 import { generateMasterReportHtml } from '../lib/qa-report/master-report-html';
 import { writeReconciledOrchestratorSummary } from '../orchestrator/reconcile-orchestrator-summary';
 import { writePdfBesideHtml } from './write-report-pdf';
-import { canonicalUnavailableReason, readCanonicalStore, readCanonicalSummary } from '../core/results/persist';
+import {
+  canonicalMixedRunsLine,
+  canonicalUnavailableReason,
+  readCanonicalStore,
+  readCanonicalSummary,
+} from '../core/results/persist';
 import { buildFindingsCatalog } from './findings-catalog';
 import { validateReportIntegrity } from './report-integrity';
 import { buildExecutiveReport, renderExecutiveReportHtml } from './executive-report';
@@ -91,7 +96,7 @@ export function generateMasterQaReport(input: GenerateMasterReportInput = {}): G
       : [],
     limitations: canonicalUnavailable
       ? [`CANONICAL DATA UNAVAILABLE: ${canonicalUnavailable}. Run npm run analyze:failures.`, catalog.reason]
-      : [catalog.reason],
+      : [canonicalMixedRunsLine(canonicalSummary), catalog.reason].filter((row): row is string => Boolean(row)),
   });
   const html = generateMasterReportHtml(model);
 

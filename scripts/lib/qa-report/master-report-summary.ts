@@ -1,6 +1,7 @@
 import type { CoverageReport, CoverageSummary, CoverageTotals, DimensionCoverage, RiskArea } from '../../coverage/types';
 import type { QualityGateResult } from '../../orchestrator/quality-gate';
 import type { CanonicalRunSummary } from '../../core/results/types';
+import { canonicalMixedRunsLine } from '../../core/results/persist';
 import { NOT_AVAILABLE } from '../suite-origin';
 import {
   groupByRootCause,
@@ -269,7 +270,7 @@ export interface MasterNormalizedSummary {
   release: MasterReleaseStatus;
   /** Shown near the top of the summary when failures were owned by NETWORK; null otherwise. */
   networkNotice: string | null;
-  /** Shown near the top of the summary when canonical data could not be used for this run. */
+  /** Shown near the top of the summary when canonical data could not be used, or mixes suites from other runs. */
   canonicalNotice: string | null;
   keyFindings: MasterKeyFinding[];
   defects: MasterDefect[];
@@ -958,7 +959,7 @@ export function buildMasterNormalizedSummary(input: MasterSummarySources): Maste
     networkNotice: buildNetworkNotice(input.failures),
     canonicalNotice: input.canonicalUnavailable
       ? `CANONICAL DATA UNAVAILABLE: ${input.canonicalUnavailable}. Run npm run analyze:failures.`
-      : null,
+      : canonicalMixedRunsLine(input.canonical ?? null),
     keyFindings,
     defects,
     defectsByGroup,
