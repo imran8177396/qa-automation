@@ -148,6 +148,18 @@ export interface CanonicalStatusCounts {
   NEEDS_REVIEW: number;
 }
 
+/** Which run a suite's results file came from, inferred from its own timestamp. */
+export interface CanonicalSourceRun {
+  suite: string;
+  /** Posix-relative path under the repo root. */
+  path: string;
+  /** Playwright stats.startTime or engine summary generatedAt. Null when the file records none. */
+  startedAt: string | null;
+  /** The current run ID, `standalone run started <time>`, or `unknown run`. */
+  runId: string;
+  inCurrentRun: boolean;
+}
+
 export interface CanonicalRunSummary {
   schema: typeof CANONICAL_RESULT_SCHEMA;
   generatedAt: string;
@@ -190,6 +202,8 @@ export interface CanonicalRunSummary {
     flakyTestRate: { display: string };
     requirementCoverage: { display: string };
   };
+  /** One entry per suite file the rebuild read. Absent on summaries written before this field existed. */
+  sources?: CanonicalSourceRun[];
 }
 
 export interface MappingContext {

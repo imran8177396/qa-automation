@@ -1,8 +1,10 @@
 import { collectEngineResults } from '../../lib/qa-report/collect-engine-results';
-import { historyEvidenceDir, loadExecutionIdentity } from '../../lib/qa-report/execution-archive';
+import { historyEvidenceDir, loadExecutionIdentity, type ExecutionIdentity } from '../../lib/qa-report/execution-archive';
 import { loadConfig } from '../../lib/load-config';
 import path from 'node:path';
 import { PATHS } from '../../lib/paths';
+import { loadPlaywrightJsonReport } from '../../lib/playwright-results';
+import { PLAYWRIGHT_SUITE_NAMES, PLAYWRIGHT_SUITE_OUTPUT_PATHS } from '../../lib/playwright-suites';
 import { readJsonIfExists } from '../../discovery/write-json';
 import { DEFAULT_PROJECT_ID } from '../platform/project';
 import { createExecutionId } from '../platform/observability';
@@ -11,7 +13,7 @@ import { canonicalAttemptsFromEngineResults } from './from-engine';
 import { canonicalAttemptsFromAllPlaywrightSuites } from './from-playwright';
 import { applyFailureClassifications } from './from-failures';
 import { buildCanonicalStore, writeCanonicalStore } from './persist';
-import type { CanonicalResultStore, CanonicalRunSummary } from './types';
+import type { CanonicalResultStore, CanonicalRunSummary, CanonicalSourceRun } from './types';
 import { buildTargetPolicy, executionBelongsToProject } from '../target-policy/policy';
 import type { TargetPolicy } from '../target-policy/types';
 
@@ -31,6 +33,70 @@ function defaultsFromDisk(input: RebuildCanonicalResultsInput): Required<Rebuild
     runId: input.runId ?? identity?.executionId ?? '',
     targetUrl: input.targetUrl ?? identity?.baseUrl ?? config.urls?.website ?? '',
   };
+}
+
+export interface SourceFile {
+  suite: string;
+  path: string;
+  startedAt: string | null;
+}
+
+export interface SourceRunWindow {
+  runId: string;
+  /** Null when no execution identity exists for runId: membership cannot be judged. */
+  startMs: number | null;
+  endMs: number;
+}
+
+function isoSeconds(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+/** A suite belongs to the current run when its own timestamp falls inside the run window. */
+export function assignSourceRuns(sources: SourceFile[], window: SourceRunWindow): CanonicalSourceRun[] {
+  return sources.map((source) => {
+    const at = source.startedAt ? Date.parse(source.startedAt) : Number.NaN;
+    if (Number.isNaN(at)) return { ...source, runId: 'unknown run', inCurrentRun: false };
+    if (window.startMs == null) return { ...source, runId: window.runId, inCurrentRun: true };
+    const inside = at >= window.startMs && at <= window.endMs;
+    return {
+      ...source,
+      runId: inside ? window.runId : `standalone run started ${isoSeconds(at)}`,
+      inCurrentRun: inside,
+    };
+  });
+}
+
+/** Window = identity start → end of that run's qa:all (its orchestrator summary), or now while it is still running. */
+export function sourceRunWindow(
+  runId: string,
+  identity: ExecutionIdentity | null,
+  orchestrator: { executionId?: string; generatedAt?: string } | null,
+  now: Date = new Date()
+): SourceRunWindow {
+  const startMs = identity?.executionId === runId && identity.startTime ? Date.parse(identity.startTime) : Number.NaN;
+  const endMs =
+    orchestrator?.executionId === runId && orchestrator.generatedAt ? Date.parse(orchestrator.generatedAt) : Number.NaN;
+  return {
+    runId,
+    startMs: Number.isNaN(startMs) ? null : startMs,
+    endMs: Number.isNaN(endMs) ? now.getTime() : endMs,
+  };
+}
+
+function canonicalSourceFiles(engineSourcesRead: string[]): SourceFile[] {
+  const relative = (file: string) => path.relative(PATHS.root, file).replace(/\\/g, '/');
+  const playwright = PLAYWRIGHT_SUITE_NAMES.flatMap((suite) => {
+    const file = PLAYWRIGHT_SUITE_OUTPUT_PATHS[suite];
+    const report = loadPlaywrightJsonReport(file);
+    return report ? [{ suite, path: relative(file), startedAt: report.stats?.startTime ?? null }] : [];
+  });
+  const engines = engineSourcesRead.map((rel) => {
+    const summary = readJsonIfExists<{ generatedAt?: string }>(path.join(PATHS.root, rel));
+    const suite = path.basename(rel) === 'summary.json' ? path.basename(path.dirname(rel)) : path.basename(rel, '.json');
+    return { suite, path: rel, startedAt: summary?.generatedAt ?? null };
+  });
+  return [...playwright, ...engines];
 }
 
 /**
@@ -86,6 +152,14 @@ export function rebuildCanonicalResultsFromDisk(
     runId: defaults.runId || classified[0]?.runId,
     targetUrl: defaults.targetUrl,
   });
-  const written = writeCanonicalStore(store);
+  const sources = assignSourceRuns(
+    canonicalSourceFiles(engine.sourcesRead),
+    sourceRunWindow(
+      store.runId,
+      identity,
+      readJsonIfExists<{ executionId?: string; generatedAt?: string }>(path.join(PATHS.reports.orchestrator, 'summary.json'))
+    )
+  );
+  const written = writeCanonicalStore(store, {}, { sources });
   return { store, summary: written.summary };
 }

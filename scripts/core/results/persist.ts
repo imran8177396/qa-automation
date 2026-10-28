@@ -6,7 +6,13 @@ import { PLAYWRIGHT_SUITE_OUTPUT_PATHS } from '../../lib/playwright-suites';
 import { reportPathUnder } from '../../orchestrator/stage-outcome';
 import type { OrchestratorSummary } from '../../orchestrator/types';
 import { DEFAULT_PROJECT_ID } from '../platform/project';
-import { CANONICAL_RESULT_SCHEMA, type CanonicalAttempt, type CanonicalResultStore, type CanonicalRunSummary } from './types';
+import {
+  CANONICAL_RESULT_SCHEMA,
+  type CanonicalAttempt,
+  type CanonicalResultStore,
+  type CanonicalRunSummary,
+  type CanonicalSourceRun,
+} from './types';
 import { insertAttempt, attemptsFromStore } from './constraints';
 import { finalizeAllTestCases } from './outcome';
 import { summarizeCanonicalOutcomes } from './summary';
@@ -44,7 +50,8 @@ export function buildCanonicalStore(input: {
 
 export function writeCanonicalStore(
   store: CanonicalResultStore,
-  paths: { results?: string; summary?: string; metrics?: string } = {}
+  paths: { results?: string; summary?: string; metrics?: string } = {},
+  extras: { sources?: CanonicalSourceRun[] } = {}
 ): { resultsPath: string; summaryPath: string; summary: CanonicalRunSummary } {
   const resultsPath = paths.results ?? PATHS.canonicalResultsFile;
   const summaryPath = paths.summary ?? PATHS.canonicalSummaryFile;
@@ -89,6 +96,7 @@ export function writeCanonicalStore(
     flakyTestRate: metrics.flakyTestRate,
     requirementCoverage: metrics.requirementCoverage,
   };
+  if (extras.sources) summary.sources = extras.sources;
   writeJson(resultsPath, store);
   writeJson(summaryPath, summary);
   if (paths.metrics) writeJson(paths.metrics, metrics);
@@ -106,6 +114,13 @@ export function readCanonicalSummary(filePath = PATHS.canonicalSummaryFile): Can
   const raw = readJsonIfExists<CanonicalRunSummary>(filePath);
   if (!raw || raw.schema !== CANONICAL_RESULT_SCHEMA || !raw.byStatus) return null;
   return raw;
+}
+
+/** One visible line naming every suite that is not from the summary's run, or null when all are. */
+export function canonicalMixedRunsLine(summary: Pick<CanonicalRunSummary, 'sources'> | null): string | null {
+  const foreign = (summary?.sources ?? []).filter((source) => !source.inCurrentRun);
+  if (foreign.length === 0) return null;
+  return `MIXED RUNS: ${foreign.map((source) => `${source.suite} from ${source.runId}`).join(', ')}`;
 }
 
 /**
