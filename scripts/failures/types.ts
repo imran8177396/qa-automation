@@ -319,4 +319,6 @@ export interface FailureAnalysisSummary {
     assertionsWeakened: 0;
     originalStatusPreserved: true;
   };
+  /** Set only when the canonical rebuild after this analysis failed. */
+  canonical?: { status: 'UNAVAILABLE'; reason: string };
 }

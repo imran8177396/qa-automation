@@ -117,4 +117,28 @@ describe('canonicalUnavailableReason', () => {
       assert.equal(canonicalUnavailableReason(summaryAt(later, 'RUN-2'), { reportsRoot, executionId: 'RUN-2' }), null);
     });
   });
+
+  it('uses the failure-analysis UNAVAILABLE record when the rebuild after analyze:failures failed', () => {
+    withReportsRoot((reportsRoot, write) => {
+      const analyzedAt = new Date();
+      write('failures/summary.json', {
+        generatedAt: analyzedAt.toISOString(),
+        canonical: { status: 'UNAVAILABLE', reason: 'Canonical rebuild failed: bad JSON' },
+      });
+      const stale = summaryAt(new Date(analyzedAt.getTime() - 60_000));
+      assert.equal(canonicalUnavailableReason(stale, { reportsRoot, executionId: 'RUN-1' }), 'Canonical rebuild failed: bad JSON');
+      assert.equal(canonicalUnavailableReason(null, { reportsRoot, executionId: 'RUN-1' }), 'Canonical rebuild failed: bad JSON');
+    });
+  });
+
+  it('ignores a failure-analysis UNAVAILABLE record once a newer canonical summary exists', () => {
+    withReportsRoot((reportsRoot, write) => {
+      const analyzedAt = new Date(Date.now() - 60_000);
+      write('failures/summary.json', {
+        generatedAt: analyzedAt.toISOString(),
+        canonical: { status: 'UNAVAILABLE', reason: 'Canonical rebuild failed: bad JSON' },
+      });
+      assert.equal(canonicalUnavailableReason(summaryAt(new Date()), { reportsRoot, executionId: 'RUN-1' }), null);
+    });
+  });
 });

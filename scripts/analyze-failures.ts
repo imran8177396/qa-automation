@@ -1,3 +1,5 @@
+import path from 'path';
+import { writeJson } from './discovery/write-json';
 import { PATHS } from './lib/paths';
 import { logStep, logSuccess, logWarn } from './lib/logger';
 import { collectFailuresWithScans } from './failures/collect';
@@ -14,8 +16,11 @@ export function analyzeFailures(): FailureAnalysisSummary {
   writeRecoveryReport(buildRecoveryReport(summary.failures));
   try {
     rebuildCanonicalResultsFromDisk();
-  } catch {
-    /* Failure analysis still preserves original FAIL records. */
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`Canonical rebuild failed: ${message}. Canonical data is UNAVAILABLE.`);
+    summary.canonical = { status: 'UNAVAILABLE', reason: `Canonical rebuild failed: ${message}` };
+    writeJson(path.join(PATHS.reports.failures, 'summary.json'), summary);
   }
   return summary;
 }

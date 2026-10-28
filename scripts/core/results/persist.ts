@@ -5,6 +5,7 @@ import { PATHS } from '../../lib/paths';
 import { PLAYWRIGHT_SUITE_OUTPUT_PATHS } from '../../lib/playwright-suites';
 import { reportPathUnder } from '../../orchestrator/stage-outcome';
 import type { OrchestratorSummary } from '../../orchestrator/types';
+import type { FailureAnalysisSummary } from '../../failures/types';
 import { DEFAULT_PROJECT_ID } from '../platform/project';
 import {
   CANONICAL_RESULT_SCHEMA,
@@ -140,6 +141,15 @@ export function canonicalUnavailableReason(
     (!executionId || !orchestrator.executionId || orchestrator.executionId === executionId)
   ) {
     return orchestrator.canonical.reason ?? 'Canonical rebuild failed';
+  }
+  const failures = readJsonIfExists<Pick<FailureAnalysisSummary, 'generatedAt' | 'canonical'>>(
+    path.join(reportsRoot, 'failures', 'summary.json')
+  );
+  if (
+    failures?.canonical?.status === 'UNAVAILABLE' &&
+    (!summary || Date.parse(failures.generatedAt) >= Date.parse(summary.generatedAt))
+  ) {
+    return failures.canonical.reason;
   }
   if (!summary) return 'canonical-summary.json is missing';
   if (executionId && summary.runId && summary.runId !== executionId) {
