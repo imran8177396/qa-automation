@@ -303,6 +303,14 @@ export interface FailureAnalysisSection216Row {
   title: string;
   source: string;
   ownerClassification?: OwnerFailureClass;
+  confirmed?: boolean;
+  checks?: Array<Pick<FailureCheckClassification, 'check' | 'ownerClassification' | 'confirmed'>>;
+}
+
+/** APPLICATION rows split by `confirmed`. Rows without `confirmed: true` count as unconfirmed. */
+export interface ApplicationConfirmationCounts {
+  confirmed: number;
+  unconfirmed: number;
 }
 
 export interface EvidenceSourceScan {
@@ -319,6 +327,8 @@ export interface FailureAnalysisSection216 {
   disclaimer: string;
   byClass: Record<FailureClass, number>;
   byOwnerClass?: Record<OwnerFailureClass, number>;
+  applicationConfirmation?: ApplicationConfirmationCounts;
+  missingBaselineNotice?: string | null;
   rows: FailureAnalysisSection216Row[];
 }
 
@@ -329,6 +339,9 @@ export interface FailureAnalysisSummary {
   totalFailures: number;
   byClass: Record<FailureClass, number>;
   byOwnerClass?: Record<OwnerFailureClass, number>;
+  applicationConfirmation?: ApplicationConfirmationCounts;
+  /** Visible line when visual baselines are missing; null when none are. */
+  missingBaselineNotice?: string | null;
   failures: ClassifiedFailure[];
   findings: FailureAnalysisFinding[];
   sourcesScanned?: EvidenceSourceScan[];

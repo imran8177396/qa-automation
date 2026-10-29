@@ -3,7 +3,11 @@ import { writeJson } from './discovery/write-json';
 import { PATHS } from './lib/paths';
 import { logStep, logSuccess, logWarn } from './lib/logger';
 import { collectFailuresWithScans } from './failures/collect';
-import { buildFailureAnalysisSummary, writeFailureAnalysisReports } from './failures/report';
+import {
+  buildFailureAnalysisSummary,
+  summarizeApplicationConfirmation,
+  writeFailureAnalysisReports,
+} from './failures/report';
 import { buildRecoveryReport, writeRecoveryReport } from './recovery/recover';
 import { emptyOwnerCounts } from './failures/owner';
 import type { FailureAnalysisSummary, OwnerFailureClass } from './failures/types';
@@ -33,10 +37,16 @@ function main(): void {
     return;
   }
   const byOwner = summary.byOwnerClass ?? emptyOwnerCounts();
+  const confirmation = summary.applicationConfirmation ?? summarizeApplicationConfirmation(summary.failures);
   const ownerSummary = (Object.entries(byOwner) as Array<[OwnerFailureClass, number]>)
     .filter(([, count]) => count > 0)
-    .map(([label, count]) => `${label}=${count}`)
+    .map(([label, count]) =>
+      label === 'APPLICATION'
+        ? `${label}=${count} (confirmed ${confirmation.confirmed}, unconfirmed ${confirmation.unconfirmed})`
+        : `${label}=${count}`
+    )
     .join(', ');
+  if (summary.missingBaselineNotice) logWarn(summary.missingBaselineNotice);
   logWarn(
     `${summary.totalFailures} failure(s) classified (${ownerSummary || 'see report'}) — original FAIL preserved. See reports/failures/`
   );

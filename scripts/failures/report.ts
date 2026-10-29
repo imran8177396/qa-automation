@@ -11,6 +11,8 @@ import {
   FAILURE_ANALYSIS_METADATA,
   OWNER_FAILURE_CLASSES,
   toAnalysisFinding,
+  type ApplicationConfirmationCounts,
+  type ClassifiedFailure,
   type EvidenceSourceScan,
   type FailureAnalysisSection216,
   type FailureAnalysisSummary,
@@ -21,6 +23,24 @@ function mdCell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
 
+export function summarizeApplicationConfirmation(failures: ClassifiedFailure[]): ApplicationConfirmationCounts {
+  const application = failures.filter((row) => row.ownerClassification === 'APPLICATION');
+  const confirmed = application.filter((row) => row.confirmed === true).length;
+  return { confirmed, unconfirmed: application.length - confirmed };
+}
+
+export function missingBaselineNotice(failures: ClassifiedFailure[]): string | null {
+  const count = failures.filter((row) => row.ownerRuleFired === 'ERROR_TEXT_MISSING_BASELINE').length;
+  if (count === 0) return null;
+  return `${count} visual checks were BLOCKED because baseline images do not exist and were excluded from pass rate. Generate and review baselines.`;
+}
+
+function ownerLabel(row: Pick<ClassifiedFailure, 'ownerClassification' | 'confirmed'>): string {
+  const owner = row.ownerClassification ?? 'UNKNOWN';
+  if (owner !== 'APPLICATION') return owner;
+  return row.confirmed === true ? 'APPLICATION (confirmed)' : 'APPLICATION (unconfirmed)';
+}
+
 function toSection216(summary: Omit<FailureAnalysisSummary, 'section216'>): FailureAnalysisSection216 {
   return {
     section: '2.16',
@@ -29,10 +49,22 @@ function toSection216(summary: Omit<FailureAnalysisSummary, 'section216'>): Fail
     disclaimer: summary.disclaimer,
     byClass: summary.byClass,
     byOwnerClass: summary.byOwnerClass,
+    applicationConfirmation: summary.applicationConfirmation,
+    missingBaselineNotice: summary.missingBaselineNotice,
     rows: summary.failures.map((row) => ({
       testId: row.testId,
       classification: row.classification,
       ownerClassification: row.ownerClassification,
+      ...(row.confirmed !== undefined ? { confirmed: row.confirmed } : {}),
+      ...(row.checks
+        ? {
+            checks: row.checks.map((check) => ({
+              check: check.check,
+              ownerClassification: check.ownerClassification,
+              ...(check.confirmed !== undefined ? { confirmed: check.confirmed } : {}),
+            })),
+          }
+        : {}),
       evidenceExcerpt: row.evidenceExcerpt,
       ruleFired: row.ruleFired,
       title: row.title,
@@ -56,6 +88,8 @@ export function buildFailureAnalysisSummary(
     totalFailures: failures.length,
     byClass: summarizeByClass(failures),
     byOwnerClass,
+    applicationConfirmation: summarizeApplicationConfirmation(failures),
+    missingBaselineNotice: missingBaselineNotice(failures),
     failures,
     findings: failures.map(toAnalysisFinding),
     sourcesScanned: scans,
@@ -76,8 +110,12 @@ export function buildFailureAnalysisSummary(
 
 export function renderFailureAnalysisMarkdown(summary: FailureAnalysisSummary): string {
   const ownerCounts = summary.byOwnerClass ?? summarizeByOwnerClass(summary.failures);
-  const ownerRows = OWNER_FAILURE_CLASSES.filter((key) => ownerCounts[key] > 0).map(
-    (key) => `| ${key} | ${ownerCounts[key]} |`
+  const confirmation = summary.applicationConfirmation ?? summarizeApplicationConfirmation(summary.failures);
+  const baselineNotice = summary.missingBaselineNotice ?? missingBaselineNotice(summary.failures);
+  const ownerRows = OWNER_FAILURE_CLASSES.filter((key) => ownerCounts[key] > 0).map((key) =>
+    key === 'APPLICATION'
+      ? `| ${key} | ${ownerCounts[key]} (confirmed ${confirmation.confirmed}, unconfirmed ${confirmation.unconfirmed}) |`
+      : `| ${key} | ${ownerCounts[key]} |`
   );
   const mechanismRows = Object.entries(summary.byClass)
     .filter(([, count]) => count > 0)
@@ -98,6 +136,12 @@ export function renderFailureAnalysisMarkdown(summary: FailureAnalysisSummary): 
       `- Source: ${row.source}`,
       `- Original status: FAIL (not converted to PASS)`,
       `- Classification: ${row.ownerClassification ?? 'UNKNOWN'}`,
+      ...(row.ownerClassification === 'APPLICATION'
+        ? [`- Confirmed: ${row.confirmed === true ? 'yes' : 'no — confirm against the live page before filing'}`]
+        : []),
+      ...(row.checks && row.checks.length > 1
+        ? [`- Checks: ${row.checks.map((check) => `${mdCell(check.check)} → ${ownerLabel(check)}`).join('; ')}`]
+        : []),
       `- Owner rule: ${row.ownerRuleFired ?? 'INSUFFICIENT_EVIDENCE'}`,
       `- Mechanism: ${row.classification} (${row.ruleFired})`,
       `- Confidence: ${row.confidence}`,
@@ -122,6 +166,7 @@ export function renderFailureAnalysisMarkdown(summary: FailureAnalysisSummary): 
   return [
     '# Failure analysis',
     '',
+    ...(baselineNotice ? [`**${baselineNotice}**`, ''] : []),
     summary.disclaimer,
     '',
     `Outcome: ${summary.outcome ?? (summary.totalFailures === 0 ? 'NOTHING_TO_ANALYZE' : 'ANALYZED')}`,
@@ -146,7 +191,7 @@ export function renderFailureAnalysisMarkdown(summary: FailureAnalysisSummary): 
     '| --- | --- | --- | --- | --- |',
     ...summary.failures.map(
       (row) =>
-        `| ${mdCell(row.testId)} | ${row.ownerClassification ?? 'UNKNOWN'} | ${row.classification} | ${mdCell(row.ownerRuleFired ?? row.ruleFired)} | ${mdCell(row.evidenceExcerpt)} |`
+        `| ${mdCell(row.testId)} | ${ownerLabel(row)} | ${row.classification} | ${mdCell(row.ownerRuleFired ?? row.ruleFired)} | ${mdCell(row.evidenceExcerpt)} |`
     ),
     ...(summary.failures.length === 0
       ? ['| — | NOTHING_TO_ANALYZE | — | — | No failed executions were present in scanned artifacts. |']
