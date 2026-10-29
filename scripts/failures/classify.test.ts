@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { NOT_AVAILABLE } from '../lib/suite-origin';
 import { classifyFailure, isDurationNearTimeout, TIMEOUT_PROXIMITY_RATIO } from './classify';
-import { DEFAULT_CLASSIFICATION_TIMEOUTS_MS } from './timeouts';
+import { DEFAULT_CLASSIFICATION_TIMEOUTS_MS, timeoutMsFromErrorText } from './timeouts';
 import type { FailureEvidence } from './types';
 
 function evidence(partial: Partial<FailureEvidence>): FailureEvidence {
@@ -34,13 +34,22 @@ describe('timeout proximity', () => {
     assert.equal(isDurationNearTimeout(nav * (1 + TIMEOUT_PROXIMITY_RATIO), nav), true);
     assert.equal(isDurationNearTimeout(nav * (1 - TIMEOUT_PROXIMITY_RATIO - 0.01), nav), false);
   });
+
+  it('reads the timeout from every Playwright wording', () => {
+    assert.equal(timeoutMsFromErrorText('locator.click: Timeout 15000ms exceeded.'), 15_000);
+    assert.equal(timeoutMsFromErrorText('Test timeout of 60000ms exceeded.'), 60_000);
+    assert.equal(timeoutMsFromErrorText('Error: Timed out 10000ms waiting for expect(locator).toBeVisible()'), 10_000);
+    assert.equal(timeoutMsFromErrorText('Received: "https://example.com/"\nTimeout:  20000ms'), 20_000);
+    assert.equal(timeoutMsFromErrorText('expect(received).toBe(expected)'), null);
+  });
 });
 
 describe('classifyFailure', () => {
   it('classifies duration near navigation timeout as NAVIGATION_TIMEOUT, not assertion', () => {
     const row = classifyFailure(
       evidence({
-        errorMessage: 'expect(page).toHaveURL("https://example.com/")',
+        errorMessage:
+          'page.waitForURL: Timeout 35000ms exceeded.\n=========================== logs ===========================\nwaiting for navigation to "https://example.com/" until "load"',
         durationMs: 34_200,
       })
     );
@@ -63,7 +72,8 @@ describe('classifyFailure', () => {
   it('classifies duration near expect/action timeout as ELEMENT_TIMEOUT, not assertion', () => {
     const row = classifyFailure(
       evidence({
-        errorMessage: 'expect(locator).toBeVisible() Expected: visible',
+        errorMessage:
+          "Error: Timed out 10000ms waiting for expect(locator).toBeVisible()\n\nLocator: getByRole('button')\nExpected: visible\nReceived: <element(s) not found>",
         durationMs: 9_800,
       })
     );
@@ -175,6 +185,63 @@ describe('classifyFailure', () => {
     );
     assert.equal(row.classification, 'NAVIGATION_TIMEOUT');
     assert.equal(row.ruleFired, 'ERROR_TEXT_NAVIGATION_TIMEOUT');
+  });
+
+  it('gives the same class to the same text regardless of duration', () => {
+    const errorMessage =
+      'Error: Responsive check: header / nav / footer / hero / media\nAffected element: img:Veterinary Healthcare\nExpected: image file loaded (naturalWidth > 0)\nActual: naturalWidth=0\n\nexpect(received).toBeTruthy()\n\nReceived: false';
+    const rows = [1_200, 9_537, 10_227, 34_008, 60_000].map((durationMs) =>
+      classifyFailure(evidence({ source: 'responsive', errorMessage, durationMs }))
+    );
+    for (const row of rows) {
+      assert.equal(row.classification, 'ASSERTION_FAILURE');
+      assert.equal(row.ruleFired, 'ERROR_TEXT_ASSERTION');
+      assert.equal(row.ownerClassification, rows[0]!.ownerClassification);
+    }
+  });
+
+  it('classifies each Error block of a combined soft-assertion message separately', () => {
+    const image =
+      'Error: Responsive check: header / nav / footer / hero / media\nPage: home (/)\nAffected element: img:Human Healthcare\nExpected: image file loaded (naturalWidth > 0)\nActual: naturalWidth=0\n\nexpect(received).toBeTruthy()\n\nReceived: false';
+    const navigation =
+      'Error: Responsive check: in-scope navigation works\nexpect(page).toHaveURL(expected) failed\n\nExpected: predicate to succeed\nReceived: "https://www.example.com/"\nTimeout:  20000ms\n\nexpect(received).toBeTruthy()\n\nReceived: false';
+    const select =
+      "Error: Responsive check: header / nav / footer / hero / media\nlocator.selectOption: Timeout 20000ms exceeded.\nCall log:\n  - waiting for locator('select')\n    - did not find some options";
+    const frame = '\n\n  20 |   x();\n> 22 |   expect.soft(false, msg).toBeTruthy();\n     |                ^\n    at tests/e2e/responsive/responsive.spec.ts:22:74';
+
+    const withNav = classifyFailure(
+      evidence({ source: 'responsive', errorMessage: `${image}\n${image}${frame}\n${navigation}\n${navigation}${frame}`, durationMs: 26_468 })
+    );
+    assert.deepEqual(
+      withNav.checks?.map((check) => [check.check, check.ownerClassification]),
+      [
+        ['Responsive check: header / nav / footer / hero / media', 'APPLICATION'],
+        ['Responsive check: in-scope navigation works', 'ENVIRONMENT'],
+      ]
+    );
+    assert.equal(withNav.ownerClassification, 'APPLICATION');
+
+    const withSelect = classifyFailure(
+      evidence({ source: 'responsive', errorMessage: `${image}\n${select}`, durationMs: 22_525 })
+    );
+    assert.equal(withSelect.checks?.[0]?.ownerClassification, 'APPLICATION');
+    assert.equal(withSelect.checks?.[1]?.ownerClassification, 'AUTOMATION');
+    assert.equal(withSelect.ownerClassification, 'APPLICATION');
+
+    const selectOnly = classifyFailure(evidence({ source: 'responsive', errorMessage: select, durationMs: 22_525 }));
+    assert.equal(selectOnly.checks?.length, 1);
+    assert.equal(selectOnly.ownerClassification, 'AUTOMATION');
+  });
+
+  it('takes the row class from the first non-UNKNOWN block when no block is APPLICATION', () => {
+    const row = classifyFailure(
+      evidence({
+        errorMessage:
+          'Error: something odd happened\nError: locator.click: Timeout 15000ms exceeded. waiting for locator("button")',
+      })
+    );
+    assert.deepEqual(row.checks?.map((check) => check.ownerClassification), ['UNKNOWN', 'AUTOMATION']);
+    assert.equal(row.ownerClassification, 'AUTOMATION');
   });
 
   it('records UNKNOWN and NOT_AVAILABLE excerpt when no error text exists', () => {

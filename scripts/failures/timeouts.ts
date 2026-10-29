@@ -49,7 +49,7 @@ export function nearestConfiguredTimeout(
   return best;
 }
 
-const TIMEOUT_IN_MESSAGE = /timeout(?: of)? (\d+)ms/i;
+const TIMEOUT_IN_MESSAGE = /(?:timeout(?: of)?:?|timed out)\s+(\d+)\s*ms/i;
 
 /** Timeout value mentioned in Playwright error text, if present. */
 export function timeoutMsFromErrorText(text: string): number | null {

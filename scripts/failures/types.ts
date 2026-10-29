@@ -121,6 +121,15 @@ export interface FailureEvidence {
   artifactSourcePath?: string;
 }
 
+/** Classification of one `Error:` block inside a test's combined error message. */
+export interface FailureCheckClassification {
+  check: string;
+  classification: FailureClass;
+  ruleFired: FailureClassificationRule;
+  ownerClassification: OwnerFailureClass;
+  ownerRuleFired: OwnerClassificationRule;
+}
+
 export interface ClassifiedFailure {
   id: string;
   testId: string;
@@ -143,6 +152,8 @@ export interface ClassifiedFailure {
   timeoutOperation?: string | null;
   /** Infrastructure failures that may be retried. Assertion and product failures are never retryable. */
   retryableInfrastructure?: boolean;
+  /** One entry per distinct `Error:` block. The row class is taken from these. */
+  checks?: FailureCheckClassification[];
 }
 
 export interface FailureAnalysisFinding {
@@ -179,7 +190,8 @@ export const FAILURE_ANALYSIS_METADATA: FailureAnalysisMetadata = {
 
 export const FAILURE_ANALYSIS_LIMITATIONS = [
   'Classification uses captured error text, duration, and artifact paths only — no live debugging and no invented defect tickets.',
-  'A duration within 5% of a configured Playwright timeout is NAVIGATION_TIMEOUT or ELEMENT_TIMEOUT, not an assertion failure.',
+  'Classes come from error text only. Duration never decides a class; it only marks a timeout named in the text as near its limit (TIMEOUT_NEAR_DURATION_*).',
+  'Each distinct Error: block in a combined (soft-assertion) message is classified separately. The row is APPLICATION if any block is APPLICATION, otherwise the first block that is not UNKNOWN.',
   'Duration missing from Playwright JSON is recorded as NOT_AVAILABLE; the timeout-proximity rule does not fire and classification falls back to error text.',
   'Error text is taken from result.error and result.errors via scripts/lib/playwright-results.ts. Additional Playwright error fields are not invented.',
   'Screenshot, video, trace, console, network, and log paths are attached only when present on disk. Missing kinds are unavailable — they are not fabricated.',

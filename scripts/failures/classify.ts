@@ -1,7 +1,6 @@
 import { NOT_AVAILABLE } from '../lib/suite-origin';
 import {
   DEFAULT_CLASSIFICATION_TIMEOUTS_MS,
-  nearestConfiguredTimeout,
   timeoutMsFromErrorText,
   isDurationNearTimeout,
   TIMEOUT_PROXIMITY_RATIO,
@@ -12,6 +11,7 @@ import { classifyExecutionFailure } from './execution-category';
 import { DNS_FAILURE_TEXT } from './network-text';
 import type {
   ClassifiedFailure,
+  FailureCheckClassification,
   FailureClass,
   FailureClassificationRule,
   FailureEvidence,
@@ -69,21 +69,54 @@ const FLAKY_TEXT = /\bflaky\b|intermittent|race condition|was not stable/i;
 const ASSERTION_TEXT =
   /expect\(|tohave|toequal|tobe\(|tocontain|tobestrict|expected:|received:|actual:|assertion/i;
 
-function prefersElement(text: string): boolean {
-  return ELEMENT_TEXT.test(text) && !NAVIGATION_TEXT.test(text);
+const TIMEOUT_TEXT = /timeout|timed out/i;
+
+const CODE_FRAME_OR_STACK = /^\s*(>?\s*\d+\s*\||\|\s*\^|at\s)/;
+
+/**
+ * Distinct `Error:` blocks of a combined message. Playwright repeats each soft-assertion
+ * message (once plain, once with a code frame); copies are merged and the longer one kept.
+ */
+export function errorBlocks(message: string): string[] {
+  const text = stripAnsi(message ?? '');
+  if (!text.trim() || text.trim() === NOT_AVAILABLE) return [];
+  const byKey = new Map<string, string>();
+  for (const part of text.split(/\r?\n(?=[ \t]*Error: )/)) {
+    const lines: string[] = [];
+    for (const raw of part.split(/\r?\n/)) {
+      if (CODE_FRAME_OR_STACK.test(raw)) break;
+      const line = raw.trim();
+      if (line) lines.push(line);
+    }
+    const key = [...new Set(lines)].join('\n');
+    if (!key) continue;
+    const previous = byKey.get(key);
+    if (previous === undefined || part.length > previous.length) byKey.set(key, part);
+  }
+  return [...byKey.values()];
+}
+
+function checkLabel(block: string): string {
+  const first = stripAnsi(block).split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? NOT_AVAILABLE;
+  return first.replace(/^Error:\s*/, '').slice(0, 200);
 }
 
 function prefersNavigation(text: string): boolean {
   return NAVIGATION_TEXT.test(text);
 }
 
-export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
-  const rawText = `${evidence.errorMessage}\n${evidence.stackTrace}`;
-  const text = stripAnsi(rawText);
-  const excerptSource = [evidence.errorMessage, evidence.stackTrace]
-    .filter((part) => part && part !== NOT_AVAILABLE)
-    .join('\n');
-  const excerpt = evidenceExcerptFrom(excerptSource);
+interface BlockClassification {
+  classification: FailureClass;
+  ruleFired: FailureClassificationRule;
+  confidence: ClassifiedFailure['confidence'];
+  rationale: string;
+  owner: ReturnType<typeof classifyOwner>;
+  execution: ReturnType<typeof classifyExecutionFailure>;
+}
+
+/** Classifies one block from its text. Duration only relabels a timeout the text already names. */
+function classifyBlock(evidence: FailureEvidence): BlockClassification {
+  const text = stripAnsi(`${evidence.errorMessage}\n${evidence.stackTrace}`);
   const durationMs = durationValue(evidence);
 
   let classification: FailureClass = 'UNKNOWN';
@@ -91,26 +124,7 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
   let confidence: ClassifiedFailure['confidence'] = 'low';
   let rationale = 'Insufficient evidence for a confident classification.';
 
-  const near = durationMs != null ? nearestConfiguredTimeout(durationMs) : null;
-  const mentionedTimeout = timeoutMsFromErrorText(text);
-  const nearMentioned =
-    durationMs != null && mentionedTimeout != null
-      ? isDurationNearTimeout(durationMs, mentionedTimeout, TIMEOUT_PROXIMITY_RATIO)
-      : false;
-
-  if (near || nearMentioned) {
-    const timeoutKind = near?.key;
-    if (prefersElement(text) || timeoutKind === 'actionTimeoutMs' || timeoutKind === 'expectTimeoutMs') {
-      classification = 'ELEMENT_TIMEOUT';
-      ruleFired = 'TIMEOUT_NEAR_DURATION_ELEMENT';
-      rationale = `Duration ${durationMs ?? NOT_AVAILABLE}ms is within ${TIMEOUT_PROXIMITY_RATIO * 100}% of a configured element/expect timeout — not an assertion failure.`;
-    } else {
-      classification = 'NAVIGATION_TIMEOUT';
-      ruleFired = 'TIMEOUT_NEAR_DURATION_NAVIGATION';
-      rationale = `Duration ${durationMs ?? NOT_AVAILABLE}ms is within ${TIMEOUT_PROXIMITY_RATIO * 100}% of a configured navigation/test timeout — not an assertion failure.`;
-    }
-    confidence = 'high';
-  } else if (NETWORK_TEXT.test(text) || DNS_FAILURE_TEXT.test(text)) {
+  if (NETWORK_TEXT.test(text) || DNS_FAILURE_TEXT.test(text)) {
     classification = 'NETWORK_ERROR';
     ruleFired = 'ERROR_TEXT_NETWORK';
     confidence = 'high';
@@ -139,29 +153,75 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     classification = 'NAVIGATION_TIMEOUT';
     ruleFired = 'ERROR_TEXT_NAVIGATION_TIMEOUT';
     confidence = 'medium';
-    rationale = 'Error text indicates a navigation or page-load timeout (duration was NOT_AVAILABLE or not near a configured timeout).';
-  } else if (ELEMENT_TEXT.test(text) && /timeout/i.test(text)) {
+    rationale = 'Error text indicates a navigation or page-load timeout.';
+  } else if (ELEMENT_TEXT.test(text) && TIMEOUT_TEXT.test(text)) {
     classification = 'ELEMENT_TIMEOUT';
     ruleFired = 'ERROR_TEXT_ELEMENT_TIMEOUT';
     confidence = 'medium';
-    rationale = 'Error text indicates an element/locator timeout (duration was NOT_AVAILABLE or not near a configured timeout).';
+    rationale = 'Error text indicates an element/locator timeout.';
   } else if (ASSERTION_TEXT.test(text)) {
     classification = 'ASSERTION_FAILURE';
     ruleFired = 'ERROR_TEXT_ASSERTION';
     confidence = 'medium';
-    rationale = 'Assertion mismatch after reaching the page — not a timeout-proximity match.';
+    rationale = 'Assertion mismatch after reaching the page — the error text names no timeout.';
   }
 
+  const mentionedTimeout = timeoutMsFromErrorText(text);
+  if (
+    (classification === 'NAVIGATION_TIMEOUT' || classification === 'ELEMENT_TIMEOUT') &&
+    durationMs != null &&
+    mentionedTimeout != null &&
+    isDurationNearTimeout(durationMs, mentionedTimeout, TIMEOUT_PROXIMITY_RATIO)
+  ) {
+    ruleFired = classification === 'ELEMENT_TIMEOUT' ? 'TIMEOUT_NEAR_DURATION_ELEMENT' : 'TIMEOUT_NEAR_DURATION_NAVIGATION';
+    confidence = 'high';
+    rationale = `Error text names a ${mentionedTimeout}ms timeout and the duration ${durationMs}ms is within ${TIMEOUT_PROXIMITY_RATIO * 100}% of it — not an assertion failure.`;
+  }
+
+  return {
+    classification,
+    ruleFired,
+    confidence,
+    rationale,
+    owner: classifyOwner(evidence, classification),
+    execution: classifyExecutionFailure({
+      errorMessage: evidence.errorMessage,
+      stackTrace: evidence.stackTrace,
+      durationMs,
+    }),
+  };
+}
+
+export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
+  const excerptSource = [evidence.errorMessage, evidence.stackTrace]
+    .filter((part) => part && part !== NOT_AVAILABLE)
+    .join('\n');
+  const excerpt = evidenceExcerptFrom(excerptSource);
   const withRefs: FailureEvidence = {
     ...evidence,
     evidenceRefs: evidence.evidenceRefs ?? buildEvidenceRefs(evidence),
   };
-  const owner = classifyOwner(withRefs, classification);
-  const execution = classifyExecutionFailure({
-    errorMessage: evidence.errorMessage,
-    stackTrace: evidence.stackTrace,
-    durationMs,
-  });
+
+  const blocks = errorBlocks(evidence.errorMessage);
+  const parts: Array<{ check: string; result: BlockClassification }> =
+    blocks.length > 1
+      ? blocks.map((block) => ({
+          check: checkLabel(block),
+          result: classifyBlock({ ...withRefs, errorMessage: block, stackTrace: NOT_AVAILABLE }),
+        }))
+      : [{ check: checkLabel(blocks[0] ?? NOT_AVAILABLE), result: classifyBlock(withRefs) }];
+  const chosen =
+    parts.find((part) => part.result.owner.ownerClassification === 'APPLICATION') ??
+    parts.find((part) => part.result.owner.ownerClassification !== 'UNKNOWN') ??
+    parts[0]!;
+  const { classification, ruleFired, confidence, rationale, owner, execution } = chosen.result;
+  const checks: FailureCheckClassification[] = parts.map((part) => ({
+    check: part.check,
+    classification: part.result.classification,
+    ruleFired: part.result.ruleFired,
+    ownerClassification: part.result.owner.ownerClassification,
+    ownerRuleFired: part.result.owner.ownerRuleFired,
+  }));
 
   return {
     id: evidence.id,
@@ -181,6 +241,7 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     executionCategory: execution.category,
     timeoutOperation: execution.timeoutOperation,
     retryableInfrastructure: execution.retryable,
+    checks,
   };
 }
 
