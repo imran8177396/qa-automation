@@ -193,4 +193,55 @@ describe('failure classification remapping', () => {
     );
     assert.equal(remapped[0]?.canonicalStatus, 'NEEDS_REVIEW');
   });
+
+  function failingAttempt(module: string) {
+    return buildCanonicalAttempt({
+      runId: 'run-1',
+      testCaseId: `TC-${module}-noopener`,
+      module,
+      testCategory: module,
+      sourceTitle: 'external links use noopener',
+      browser: 'firefox',
+      sourceStatus: 'FAIL',
+      errorMessage: 'rel must include noopener',
+      evidence: [{ kind: 'screenshot', path: 'shot.png', available: true }],
+      assertionRan: true,
+    });
+  }
+
+  const sharedTitleRows = (): ClassifiedFailure[] => [
+    classified({
+      id: 'E2E-0001',
+      source: 'e2e',
+      title: 'external links use noopener',
+      classification: 'ELEMENT_TIMEOUT',
+      ownerClassification: 'AUTOMATION',
+      evidence: { ...classified({ title: 'x', classification: 'UNKNOWN', ownerClassification: 'UNKNOWN' }).evidence, source: 'e2e', projectName: 'firefox' },
+    }),
+    classified({
+      id: 'CROSS-BROWSER-0001',
+      source: 'cross-browser',
+      title: 'external links use noopener',
+      classification: 'ASSERTION_FAILURE',
+      ownerClassification: 'APPLICATION',
+      evidence: { ...classified({ title: 'x', classification: 'UNKNOWN', ownerClassification: 'UNKNOWN' }).evidence, source: 'cross-browser', projectName: 'firefox' },
+    }),
+  ];
+
+  it('prefers the failure row from the attempt’s own suite when titles and browsers are shared', () => {
+    const [crossBrowser, e2e] = applyFailureClassifications(
+      [failingAttempt('cross-browser'), failingAttempt('e2e')],
+      sharedTitleRows()
+    );
+    assert.equal(crossBrowser?.canonicalStatus, 'FAILED_PRODUCT');
+    assert.equal(crossBrowser?.failureCategory, 'PRODUCT');
+    assert.equal(e2e?.canonicalStatus, 'ERROR_AUTOMATION');
+    assert.equal(e2e?.failureCategory, 'AUTOMATION');
+  });
+
+  it('falls back to the first matching row when no row comes from the attempt’s suite', () => {
+    const [regression] = applyFailureClassifications([failingAttempt('regression')], sharedTitleRows());
+    assert.equal(regression?.failureCategory, 'AUTOMATION');
+    assert.equal(regression?.canonicalStatus, 'ERROR_AUTOMATION');
+  });
 });

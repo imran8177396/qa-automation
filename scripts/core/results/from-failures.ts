@@ -6,16 +6,19 @@ function norm(value: string | null | undefined): string {
   return String(value ?? '').trim().toLowerCase();
 }
 
+/** Among rows matching title or error plus browser, the row from the attempt's own suite wins. */
 function findClassification(attempt: CanonicalAttempt, failures: ClassifiedFailure[]): ClassifiedFailure | undefined {
   const title = norm(attempt.sourceTitle);
   const browser = norm(attempt.browser);
   const error = norm(attempt.errorMessage);
-  return failures.find((row) => {
+  const module = norm(attempt.module);
+  const matches = failures.filter((row) => {
     const sameTitle = title.length > 0 && norm(row.title) === title;
     const sameBrowser = !browser || !row.evidence?.projectName || norm(row.evidence.projectName) === browser;
     const sameError = error.length > 0 && norm(row.evidence?.errorMessage) === error;
     return (sameTitle && sameBrowser) || (sameError && sameBrowser);
   });
+  return (module ? matches.find((row) => norm(row.source) === module) : undefined) ?? matches[0];
 }
 
 /**
