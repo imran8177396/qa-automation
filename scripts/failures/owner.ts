@@ -36,7 +36,9 @@ const ENVIRONMENT_TEXT =
   /browserType\.launch|executable doesn't exist|playwright install|enoent|sandbox|display.*not|:99|xvfb/i;
 
 const APPLICATION_TEXT =
-  /axe violation|page-has-heading-one|heading-structure|content-security-policy|strict-transport-security|missing-h1|missing-canonical|missing-open-graph|sitemap\.xml|x-content-type-options|referrer-policy|permissions-policy|clickjacking|sensitive-information|demo-password-dump|og:title|canonical <link>|page should contain a level-one heading/i;
+  /axe violation|page-has-heading-one|heading-structure|content-security-policy|strict-transport-security|missing-h1|missing-canonical|missing-open-graph|sitemap\.xml|x-content-type-options|referrer-policy|permissions-policy|clickjacking|sensitive-information|demo-password-dump|og:title|canonical <link>|page should contain a level-one heading|missing accessible name|rel must include noopener|rel must include noreferrer/i;
+
+const MISSING_BASELINE_TEXT = /a snapshot doesn't exist at/i;
 
 const AUTOMATION_TEXT =
   /locator\.|getbyrole|getbylabel|getbytext|getbyplaceholder|getbytestid|waiting for (locator|selector|element)|element\(s\) not found|strict mode violation|resolved to \d+ elements/i;
@@ -46,6 +48,8 @@ export interface OwnerClassification {
   ownerRuleFired: OwnerClassificationRule;
   ownerRationale: string;
   confidence: 'high' | 'medium' | 'low';
+  /** APPLICATION only: true for a stage finding or a named product rule, false for a generic assertion. */
+  confirmed?: boolean;
 }
 
 function combinedText(evidence: FailureEvidence): string {
@@ -103,6 +107,16 @@ export function classifyOwner(
       ownerRationale:
         'Insufficient evidence (no error, stack, console, or network text) — not invented.',
       confidence: 'low',
+    };
+  }
+
+  if (MISSING_BASELINE_TEXT.test(text)) {
+    return {
+      ownerClassification: 'CONFIGURATION',
+      ownerRuleFired: 'ERROR_TEXT_MISSING_BASELINE',
+      ownerRationale:
+        'The visual baseline image does not exist, so the comparison could not run. Not a product failure.',
+      confidence: 'high',
     };
   }
 
@@ -175,9 +189,10 @@ export function classifyOwner(
     };
   }
 
+  const applicationText = APPLICATION_TEXT.test(text);
   if (
     APPLICATION_SOURCES.has(source) ||
-    APPLICATION_TEXT.test(text) ||
+    applicationText ||
     mechanism === 'CONSOLE_ERROR'
   ) {
     return {
@@ -189,6 +204,7 @@ export function classifyOwner(
         ? `Stage finding from ${evidence.source} describes product behavior (headers, SEO, a11y, or content).`
         : 'Captured text describes product quality (axe/SEO/security/console) — assertion stays FAIL.',
       confidence: 'high',
+      confirmed: APPLICATION_SOURCES.has(source) || applicationText,
     };
   }
 
@@ -221,8 +237,9 @@ export function classifyOwner(
       ownerClassification: 'APPLICATION',
       ownerRuleFired: 'MECHANISM_APPLICATION',
       ownerRationale:
-        'Assertion mismatch against observed product behavior. Do not weaken the assertion.',
+        'Assertion failed; whether the product or the test expectation is wrong is not confirmed. Do not weaken the assertion.',
       confidence: 'medium',
+      confirmed: false,
     };
   }
 

@@ -131,4 +131,50 @@ describe('owner classification fixtures', () => {
     assert.equal(row.ownerClassification, 'UNKNOWN');
     assert.match(row.ownerRationale ?? '', /Insufficient evidence/i);
   });
+
+  it('classifies a missing accessible name as APPLICATION confirmed', () => {
+    const row = classifyFailure(
+      evidence({
+        source: 'generated-check',
+        errorMessage: 'Error: INV-0371-SCREEN-001-a11y-labels missing accessible name',
+      })
+    );
+    assert.equal(row.ownerClassification, 'APPLICATION');
+    assert.equal(row.confirmed, true);
+  });
+
+  it('classifies a missing rel=noopener / noreferrer as APPLICATION confirmed', () => {
+    for (const errorMessage of [
+      'Error: / [non-footer #0] href="https://wa.me/923000000000" rel must include noopener (got rel="")\n\nexpect(received).toBeTruthy()\n\nReceived: false',
+      'Error: / [non-footer #0] href="https://wa.me/923000000000" rel must include noreferrer (got rel="")\n\nexpect(received).toBeTruthy()\n\nReceived: false',
+    ]) {
+      const row = classifyFailure(evidence({ errorMessage, durationMs: 10_227 }));
+      assert.equal(row.ownerClassification, 'APPLICATION');
+      assert.equal(row.confirmed, true);
+    }
+  });
+
+  it('classifies a missing visual baseline as CONFIGURATION, not an assertion failure', () => {
+    const row = classifyFailure(
+      evidence({
+        source: 'visual',
+        errorMessage:
+          "Error: A snapshot doesn't exist at D:\\SQA\\qa-automation\\visual-baselines\\win32\\chromium\\discovery-home-full.png, writing actual.",
+        stackTrace: '    at VisualPage.expectPageScreenshot (pages\\VisualPage.ts:70:5)\n    await expect(this.page).toHaveScreenshot(name)',
+        durationMs: 10_048,
+      })
+    );
+    assert.equal(row.ownerClassification, 'CONFIGURATION');
+    assert.equal(row.ownerRuleFired, 'ERROR_TEXT_MISSING_BASELINE');
+    assert.equal(row.confirmed, undefined);
+    assert.equal(row.originalStatus, 'FAIL');
+  });
+
+  it('marks a stage finding as APPLICATION confirmed', () => {
+    const row = classifyFailure(
+      fromFixture('applicationSecurityHeader', { source: 'security', title: 'content-security-policy' })
+    );
+    assert.equal(row.ownerRuleFired, 'SOURCE_APPLICATION_QUALITY');
+    assert.equal(row.confirmed, true);
+  });
 });

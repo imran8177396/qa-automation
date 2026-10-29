@@ -221,6 +221,7 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     ruleFired: part.result.ruleFired,
     ownerClassification: part.result.owner.ownerClassification,
     ownerRuleFired: part.result.owner.ownerRuleFired,
+    ...(part.result.owner.confirmed !== undefined ? { confirmed: part.result.owner.confirmed } : {}),
   }));
 
   return {
@@ -233,6 +234,7 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     ownerClassification: owner.ownerClassification,
     ownerRuleFired: owner.ownerRuleFired,
     ownerRationale: owner.ownerRationale,
+    ...(owner.confirmed !== undefined ? { confirmed: owner.confirmed } : {}),
     evidenceExcerpt: excerpt,
     confidence: owner.confidence !== 'low' ? owner.confidence : confidence,
     rationale,

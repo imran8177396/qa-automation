@@ -78,6 +78,7 @@ export const OWNER_CLASSIFICATION_RULES = [
   'SOURCE_APPLICATION_QUALITY',
   'SOURCE_DEPENDENCY',
   'ERROR_TEXT_CONFIGURATION',
+  'ERROR_TEXT_MISSING_BASELINE',
   'ERROR_TEXT_TEST_DATA',
   'ERROR_TEXT_DEPENDENCY',
   'ERROR_TEXT_NETWORK',
@@ -128,6 +129,7 @@ export interface FailureCheckClassification {
   ruleFired: FailureClassificationRule;
   ownerClassification: OwnerFailureClass;
   ownerRuleFired: OwnerClassificationRule;
+  confirmed?: boolean;
 }
 
 export interface ClassifiedFailure {
@@ -142,6 +144,8 @@ export interface ClassifiedFailure {
   ownerClassification?: OwnerFailureClass;
   ownerRuleFired?: OwnerClassificationRule;
   ownerRationale?: string;
+  /** APPLICATION only: false when the assertion failed but a product defect is not confirmed. */
+  confirmed?: boolean;
   evidenceExcerpt: string;
   confidence: 'high' | 'medium' | 'low';
   rationale: string;
@@ -163,6 +167,7 @@ export interface FailureAnalysisFinding {
   ruleFired: FailureClassificationRule;
   ownerClassification?: OwnerFailureClass;
   ownerRuleFired?: OwnerClassificationRule;
+  confirmed?: boolean;
   evidenceExcerpt: string;
   confidence: ClassifiedFailure['confidence'];
   title: string;
@@ -197,6 +202,8 @@ export const FAILURE_ANALYSIS_LIMITATIONS = [
   'Screenshot, video, trace, console, network, and log paths are attached only when present on disk. Missing kinds are unavailable — they are not fabricated.',
   'Stage FAIL findings (security, SEO, content, dependencies) are collected from reports/*. Accessibility/visual/responsive findings are omitted when the matching Playwright suite JSON already recorded the same FAIL.',
   'Owner classes (APPLICATION, AUTOMATION, ENVIRONMENT, TEST_DATA, CONFIGURATION, NETWORK, BROWSER, DEPENDENCY, UNKNOWN) are evidence-based. Insufficient evidence is UNKNOWN with a reason.',
+  'APPLICATION is confirmed only for a stage finding or a named product rule. A generic assertion failure is APPLICATION with confirmed: false; it still counts as FAILED_PRODUCT.',
+  'A missing visual baseline is CONFIGURATION (ERROR_TEXT_MISSING_BASELINE): the comparison could not run, so it is BLOCKED and excluded from pass rate.',
   'Original FAIL records are preserved. Classification never converts a failure to PASS.',
 ];
 
@@ -221,10 +228,12 @@ export function recommendationFor(classification: FailureClass): string {
   }
 }
 
-export function recommendationForOwner(classification: OwnerFailureClass): string {
+export function recommendationForOwner(classification: OwnerFailureClass, confirmed?: boolean): string {
   switch (classification) {
     case 'APPLICATION':
-      return 'Treat as a product defect. Do not weaken the assertion to make the failure disappear.';
+      return confirmed === false
+        ? 'Confirm against the live page before filing as a product defect. Do not weaken the assertion.'
+        : 'Treat as a product defect. Do not weaken the assertion to make the failure disappear.';
     case 'AUTOMATION':
       return 'Fix the harness (locator, wait, or assertion wiring) only. Original FAIL stays on record.';
     case 'ENVIRONMENT':
@@ -255,12 +264,13 @@ export function toAnalysisFinding(row: ClassifiedFailure): FailureAnalysisFindin
     ruleFired: row.ruleFired,
     ownerClassification: owner,
     ownerRuleFired: ownerRule,
+    ...(row.confirmed !== undefined ? { confirmed: row.confirmed } : {}),
     evidenceExcerpt: row.evidenceExcerpt,
     confidence: row.confidence,
     title: row.title,
     source: row.source,
     reason: row.ownerRationale ?? row.rationale,
-    recommendation: recommendationForOwner(owner),
+    recommendation: recommendationForOwner(owner, row.confirmed),
     originalStatus: 'FAIL',
     evidenceRefs: refs ?? {
       error: row.evidence.errorMessage,

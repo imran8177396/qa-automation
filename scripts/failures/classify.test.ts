@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { NOT_AVAILABLE } from '../lib/suite-origin';
 import { classifyFailure, isDurationNearTimeout, TIMEOUT_PROXIMITY_RATIO } from './classify';
 import { DEFAULT_CLASSIFICATION_TIMEOUTS_MS, timeoutMsFromErrorText } from './timeouts';
-import type { FailureEvidence } from './types';
+import { toAnalysisFinding, type FailureEvidence } from './types';
 
 function evidence(partial: Partial<FailureEvidence>): FailureEvidence {
   return {
@@ -242,6 +242,39 @@ describe('classifyFailure', () => {
     );
     assert.deepEqual(row.checks?.map((check) => check.ownerClassification), ['UNKNOWN', 'AUTOMATION']);
     assert.equal(row.ownerClassification, 'AUTOMATION');
+  });
+
+  it('classifies a missing visual baseline as CONFIGURATION on every duration', () => {
+    const errorMessage =
+      "Error: A snapshot doesn't exist at D:\\SQA\\qa-automation\\visual-baselines\\win32\\webkit\\discovery-home-full-375.png, writing actual.";
+    const stackTrace = '    at VisualPage.expectPageScreenshot (pages\\VisualPage.ts:70:5)';
+    for (const durationMs of [2_300, 10_048, 15_100]) {
+      const row = classifyFailure(evidence({ source: 'visual', errorMessage, stackTrace, durationMs }));
+      assert.equal(row.ownerClassification, 'CONFIGURATION');
+      assert.equal(row.ownerRuleFired, 'ERROR_TEXT_MISSING_BASELINE');
+    }
+  });
+
+  it('marks a generic assertion failure as APPLICATION not confirmed, with the confirm-first recommendation', () => {
+    const row = classifyFailure(
+      evidence({
+        errorMessage:
+          'Error: Responsive check: does not clip landmark content\nAffected element: footer\nExpected: footer does not clip its content on the x-axis\nActual: content is clipped by 206px\n\nexpect(received).toBeTruthy()\n\nReceived: false',
+        durationMs: 4_100,
+      })
+    );
+    assert.equal(row.classification, 'ASSERTION_FAILURE');
+    assert.equal(row.ownerClassification, 'APPLICATION');
+    assert.equal(row.ownerRuleFired, 'MECHANISM_APPLICATION');
+    assert.equal(row.confirmed, false);
+    assert.match(row.ownerRationale ?? '', /not confirmed/);
+    assert.equal(row.checks?.[0]?.confirmed, false);
+    const finding = toAnalysisFinding(row);
+    assert.equal(finding.confirmed, false);
+    assert.equal(
+      finding.recommendation,
+      'Confirm against the live page before filing as a product defect. Do not weaken the assertion.'
+    );
   });
 
   it('records UNKNOWN and NOT_AVAILABLE excerpt when no error text exists', () => {
