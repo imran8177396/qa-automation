@@ -89,6 +89,7 @@ import {
   type PlaywrightFailedExecution,
 } from '../playwright-results';
 import { compareSuiteOriginToBaseUrl, NOT_AVAILABLE, resolveConfiguredPlaywrightBaseUrl } from '../suite-origin';
+import { displayEnvironment, displayTargetUrl } from './target-display';
 import {
   assertDiscoveryPrecedesExecution,
   stagePhaseForKey,
@@ -771,6 +772,7 @@ function packageVersion(packageName: string): string {
 export function buildEnterpriseReportModel(): EnterpriseReportModel {
   const config = loadConfig();
   const expectedOrigin = resolveConfiguredPlaywrightBaseUrl();
+  const targetUrl = displayTargetUrl(expectedOrigin, config.urls.website);
   const { extras: reportExtras } = ensureReportConfigWritten();
   const rawSummary = readJson<SummaryFile>(path.join(PATHS.reports.root, 'summary.json'));
   assertUniquePlaywrightSuitePaths();
@@ -1287,13 +1289,13 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       : []),
     ...(orchestratorRaw
       ? [
-          `The qa:all orchestrator recorded overall ${orchestratorRaw.overallStatus ?? NOT_AVAILABLE} for ${orchestratorRaw.url ?? config.urls.website}. Section 2.6 is sourced only from ${playwrightSourceFile}.`,
+          `The qa:all orchestrator recorded overall ${orchestratorRaw.overallStatus ?? NOT_AVAILABLE} for ${orchestratorRaw.url ?? targetUrl}. Section 2.6 is sourced only from ${playwrightSourceFile}.`,
           orchIntegrityNote,
         ]
       : [orchIntegrityNote]),
-    ...(responsiveRaw?.target && !isSameConfiguredOrigin(String(responsiveRaw.target), config.urls.website)
+    ...(responsiveRaw?.target && targetUrl !== NOT_AVAILABLE && !isSameConfiguredOrigin(String(responsiveRaw.target), targetUrl)
       ? [
-          `Responsive suite target in reports/responsive/summary.json is ${responsiveRaw.target}. That is not the ${config.project.name} origin. A responsive PASS must not be treated as evidence for ${config.urls.website}.`,
+          `Responsive suite target in reports/responsive/summary.json is ${responsiveRaw.target}. That is not the ${config.project.name} origin. A responsive PASS must not be treated as evidence for ${targetUrl}.`,
         ]
       : []),
   ];
@@ -1314,7 +1316,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
   const stageGroups = rollupStageGroups(orchestratorRaw?.stages ?? []);
   const pipelineModel = {
     available: Boolean(orchestratorRaw?.stages?.length || reconciledOrch?.stages?.length),
-    url: orchestratorRaw?.url ?? config.urls.website,
+    url: orchestratorRaw?.url ?? targetUrl,
     overallStatus: orchestratorRaw?.overallStatus ?? reconciledOrch?.overallStatus ?? NOT_AVAILABLE,
     command: orchestratorRaw?.command ?? 'qa:all',
     stages: (orchestratorRaw?.stages ?? []).map((stage) => ({
@@ -1714,7 +1716,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       testingPhase: quickCheck
         ? `Quick check (--fast), not a complete run. ${quickCheckNotTestedLines().join(' ')}`
         : 'Full qa:all automation cycle (discover → execute → analyze → report)',
-      environment: `Public website — ${config.urls.website}`,
+      environment: displayEnvironment(targetUrl),
       reportVersion: '1.1',
       executionDate: toIsoOffset(executionDate),
       preparedBy: formatPreparedBy(reportExtras.signOff),
@@ -1773,8 +1775,8 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       { label: 'Project', value: config.project.name },
       { label: 'Execution ID', value: loadExecutionIdentity()?.executionId ?? NOT_AVAILABLE },
       { label: 'Application', value: applicationName },
-      { label: 'Environment', value: `Public website — ${config.urls.website}` },
-      { label: 'Base URL', value: config.urls.website },
+      { label: 'Environment', value: displayEnvironment(targetUrl) },
+      { label: 'Base URL', value: targetUrl },
       { label: 'Testing Phase', value: 'Full qa:all automation cycle' },
       { label: 'Execution Date', value: toIsoOffset(executionDate) },
       { label: 'Report timezone', value: timezone },
@@ -1954,7 +1956,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       },
       { label: 'Base URL', value: expectedOrigin },
       { label: 'API Base URL', value: config.urls.api },
-      { label: 'Environment', value: `Public website — ${config.urls.website}` },
+      { label: 'Environment', value: displayEnvironment(targetUrl) },
       {
         label: 'UI Execution Mode',
         value: config.playwright.headless ? 'Headless' : 'Headed',
@@ -2237,7 +2239,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       'Refer to Layer 4 (Risks & Limitations) and Layer 5 (Release Recommendation) for decision guidance.',
     ],
     executiveSummary: [
-      `Automated QA execution was performed for ${applicationName} (${config.urls.website}) using the qa:all orchestrator: discovery, inventory, Playwright UI/E2E, visual, responsive, cross-browser, accessibility, Postman API, JMeter smoke, security, SEO, content, workflows, failure analysis, coverage, and this report.`,
+      `Automated QA execution was performed for ${applicationName} (${targetUrl}) using the qa:all orchestrator: discovery, inventory, Playwright UI/E2E, visual, responsive, cross-browser, accessibility, Postman API, JMeter smoke, security, SEO, content, workflows, failure analysis, coverage, and this report.`,
       `Exhaustive execution policy: runnable tests, scenarios, and UI checks are not silently skipped. Safety-blocked or unconfigurable items are recorded as BLOCKED / NOT_TESTED / REQUIRES_CONFIGURATION with a reason. Visual / responsive / accessibility / workflows execute against the resolved target URL — the local fixture is not substituted when a live origin is set.`,
       pipelineModel.available
         ? `Pipeline result: ${pipelineModel.overallStatus}. Passed stages: ${stageGroups.passed.join(', ') || 'none'}. Failed stages: ${stageGroups.failed.join(', ') || 'none'}. Not-executed stages: ${stageGroups.notExecuted.join(', ') || 'none'}.`
