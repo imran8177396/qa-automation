@@ -280,3 +280,26 @@ test('tabindex evidence → a11y-focus PLANNED; without evidence → NOT_TESTED'
   assert.equal(focus?.status, 'NOT_TESTED');
   assert.match(focus?.reason ?? '', /focus was not executed/);
 });
+
+test('executable aggregate accessible-name rows carry a locator and name; without a locator they are NOT_TESTED', () => {
+  const withLocator = buildA11yPlansForScreen({
+    screen: screen(),
+    elements: [element({ elementId: 'UI-A', accessibleName: 'Profile', locator: '#profile' })],
+  });
+  for (const id of ['a11y-labels', 'a11y-accessible-name']) {
+    const row = withLocator.plans.find((p) => p.subcaseId === id);
+    assert.equal(row?.status, 'PLANNED');
+    assert.equal(row?.expect?.locator, '#profile');
+    assert.equal(row?.expect?.accessibleName, 'Profile');
+  }
+
+  const noLocator = buildA11yPlansForScreen({
+    screen: screen(),
+    elements: [element({ elementId: 'UI-B', accessibleName: 'Menu', locator: null })],
+  });
+  for (const id of ['a11y-labels', 'a11y-accessible-name']) {
+    const row = noLocator.plans.find((p) => p.subcaseId === id);
+    assert.equal(row?.status, 'NOT_TESTED');
+    assert.equal(row?.expect?.locator, undefined);
+  }
+});

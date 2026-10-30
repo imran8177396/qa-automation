@@ -109,6 +109,11 @@ function hasLabelOrName(el: UiElementRecord): boolean {
   return elementLabel(el).length > 0;
 }
 
+/** First element that has a locator, so an executable accessible-name row can target it. */
+function firstWithLocator(list: UiElementRecord[]): (UiElementRecord & { locator: string }) | undefined {
+  return list.find((el): el is UiElementRecord & { locator: string } => (el.locator ?? '').trim().length > 0);
+}
+
 function describeElement(el: UiElementRecord): string {
   const name = elementLabel(el);
   if (name) return `${el.elementId} (${name})`;
@@ -280,7 +285,18 @@ export function buildA11yPlansForScreen(input: {
 
   // a11y-labels
   const labeled = interactive.filter(hasLabelOrName);
-  if (labeled.length > 0) {
+  const labelTarget = firstWithLocator(labeled);
+  if (labeled.length > 0 && !labelTarget) {
+    pushUnique(seen, plans, {
+      subcaseId: 'a11y-labels',
+      kind: 'accessible-name',
+      title: `${screenLabel} — accessibility labels`,
+      status: 'NOT_TESTED',
+      action: 'none',
+      category: 'accessibility',
+      reason: statusReason('NOT_TESTED', 'labelled elements have no locator to check'),
+    });
+  } else if (labeled.length > 0 && labelTarget) {
     const listed = labeled.map(describeElement).join(', ');
     pushUnique(seen, plans, {
       subcaseId: 'a11y-labels',
@@ -291,6 +307,8 @@ export function buildA11yPlansForScreen(input: {
       category: 'accessibility',
       expect: {
         note: observeNote(`observe labels/accessible names in scan for: ${listed}`),
+        locator: labelTarget.locator,
+        accessibleName: elementLabel(labelTarget),
       },
     });
   } else {
@@ -312,7 +330,20 @@ export function buildA11yPlansForScreen(input: {
   );
   const missingName = interactive.filter((el) => !hasLabelOrName(el));
 
-  if (namedInteractive.length > 0) {
+  const nameTarget = firstWithLocator(
+    namedWithoutDuplicate.length > 0 ? namedWithoutDuplicate : namedInteractive
+  );
+  if (namedInteractive.length > 0 && !nameTarget) {
+    pushUnique(seen, plans, {
+      subcaseId: 'a11y-accessible-name',
+      kind: 'accessible-name',
+      title: `${screenLabel} — accessibility accessible names`,
+      status: 'NOT_TESTED',
+      action: 'none',
+      category: 'accessibility',
+      reason: statusReason('NOT_TESTED', 'named elements have no locator to check'),
+    });
+  } else if (namedInteractive.length > 0 && nameTarget) {
     // Screen-level aggregate: still PLANNED when names exist; list only elements
     // that do not already have an accessibility accessible-name row for the same fact.
     const listSource =
@@ -335,7 +366,8 @@ export function buildA11yPlansForScreen(input: {
         note: observeNote(
           `observe accessible names in scan for: ${listed}${duplicateNote}`
         ),
-        accessibleName: listSource[0] ? elementLabel(listSource[0]) : undefined,
+        locator: nameTarget.locator,
+        accessibleName: elementLabel(nameTarget),
       },
     });
   }
