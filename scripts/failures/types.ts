@@ -148,6 +148,8 @@ export interface ClassifiedFailure {
   ownerRationale?: string;
   /** APPLICATION only: false when the assertion failed but a product defect is not confirmed. */
   confirmed?: boolean;
+  /** ASSERTION_FAILURE, not a missing baseline, and not an engine self-test (tests/engine-health/). */
+  isProductDefect?: boolean;
   evidenceExcerpt: string;
   confidence: 'high' | 'medium' | 'low';
   rationale: string;
@@ -343,6 +345,8 @@ export interface FailureAnalysisSummary {
   analyzed: number;
   totalFailures: number;
   /** Missing-baseline results (class BASELINE_MISSING). Informational; not a failure when visual.requireMissingBaseline is false. */
+  /** Distinct product-defect groups and the top ones for Layer 1 (additive; failures[] is unchanged). */
+  productDefects?: { groupCount: number; top: import('./product-defects').ProductDefectGroup[] };
   baselineMissingCount?: number;
   /** totalFailures minus baselineMissingCount — the figure reports show as failed executions. */
   headlineFailures?: number;

@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { EnterpriseReportModel } from './enterprise-model';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
+import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
 import { SectionRegistry, resolveRefTokens } from './section-manifest';
 import { TableAudit, prepareTableRows } from './empty-table';
@@ -347,6 +348,10 @@ export function generateEnterpriseHtml(
     )}
     <h2 class="verdict-title">Verdict breakdown</h2>
     ${verdictTable(model.verdictBreakdown)}
+    <h2 class="verdict-title">Top product defects</h2>
+    ${model.failureAnalysis.productDefects.top.length > 0
+      ? `${t(TOP_DEFECT_HEADERS, topDefectRows(model.failureAnalysis.productDefects), 'no product defects')}<p>${escapeHtml(topDefectsFootnote(model.failureAnalysis.productDefects))}</p>`
+      : `<p>${escapeHtml(NO_PRODUCT_DEFECTS_TEXT)}</p>`}
     ${heading('kpi')}
     <div class="kpi-grid">${kpiCards}</div>
     <p>Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${escapeHtml(model.passRates.productFormatted)}.</p>

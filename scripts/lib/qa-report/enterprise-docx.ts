@@ -19,6 +19,7 @@ import {
 } from 'docx';
 import type { EnterpriseReportModel } from './enterprise-model';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
+import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
 import { SectionRegistry, resolveRefTokens } from './section-manifest';
 import { TableAudit, prepareTableRows } from './empty-table';
@@ -421,6 +422,16 @@ export async function generateEnterpriseDocx(
     )
   );
   children.push(h2('Verdict breakdown'), verdictTable(model.verdictBreakdown), spacer());
+  children.push(h2('Top product defects'));
+  if (model.failureAnalysis.productDefects.top.length > 0) {
+    children.push(
+      table(TOP_DEFECT_HEADERS, topDefectRows(model.failureAnalysis.productDefects), 2400),
+      p(topDefectsFootnote(model.failureAnalysis.productDefects))
+    );
+  } else {
+    children.push(p(NO_PRODUCT_DEFECTS_TEXT));
+  }
+  children.push(spacer());
   children.push(h2('1.1 KPI Dashboard'), kpiTable(model), new Paragraph({ children: [new TextRun({ text: model.passRates.reconciliationNote, italics: true })] }), spacer());
   children.push(
     p(`Overall QA Status: ${model.meta.overallStatus}`, {

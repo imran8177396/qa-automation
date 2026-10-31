@@ -4,6 +4,7 @@ import { writeJson } from '../discovery/write-json';
 import { PATHS } from '../lib/paths';
 import { NOT_AVAILABLE } from '../lib/suite-origin';
 import { classifyFailures, summarizeByClass } from './classify';
+import { summarizeProductDefects } from './product-defects';
 import { summarizeByOwnerClass } from './owner';
 import {
   FAILURE_ANALYSIS_DISCLAIMER,
@@ -87,6 +88,7 @@ export function buildFailureAnalysisSummary(
     outcome,
     analyzed: failures.length,
     totalFailures: failures.length,
+    productDefects: summarizeProductDefects(failures),
     baselineMissingCount: failures.filter((row) => row.classification === 'BASELINE_MISSING').length,
     headlineFailures: failures.filter((row) => row.classification !== 'BASELINE_MISSING').length,
     byClass: summarizeByClass(failures),

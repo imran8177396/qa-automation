@@ -7,6 +7,7 @@ import {
   TIMEOUT_PROXIMITY_RATIO,
 } from './timeouts';
 import { buildEvidenceRefs } from './evidence';
+import { isProductDefect } from './product-defects';
 import { classifyOwner, summarizeByOwnerClass } from './owner';
 import { classifyExecutionFailure } from './execution-category';
 import { DNS_FAILURE_TEXT } from './network-text';
@@ -256,6 +257,7 @@ export function classifyFailure(evidence: FailureEvidence, options: ClassifyOpti
     ownerRuleFired: owner.ownerRuleFired,
     ownerRationale: owner.ownerRationale,
     ...(owner.confirmed !== undefined ? { confirmed: owner.confirmed } : {}),
+    isProductDefect: isProductDefect({ classification, testId: evidence.testId, evidence: withRefs }),
     evidenceExcerpt: excerpt,
     confidence: owner.confidence !== 'low' ? owner.confidence : confidence,
     rationale,

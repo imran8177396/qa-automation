@@ -4,6 +4,7 @@ import type { CoverageReport } from '../coverage/types';
 import { groupByRootCause, membersFromFailure } from '../failures/root-cause';
 import type { FailureAnalysisSummary } from '../failures/types';
 import type { EnterpriseReportModel } from '../lib/qa-report/enterprise-model';
+import { NO_PRODUCT_DEFECTS_TEXT, topDefectRows, topDefectsFootnote } from '../lib/qa-report/top-product-defects';
 import { reportQualityWarnings } from '../lib/qa-report/quality-checks';
 import type { FinalVerdict } from './verdict';
 import type { ProfessionalReportPaths } from './write-enterprise-report';
@@ -119,6 +120,17 @@ export function renderCanonicalFinalReportMd(input: {
     '| Dimension | Status | Reason |',
     '| --- | --- | --- |',
     ...model.verdictBreakdown.map((row) => `| ${row.dimension} | ${row.muted ? `_${row.status}_` : row.status} | ${row.reason.replace(/\|/g, '/')} |`),
+    '',
+    '## Top product defects',
+    ...(model.failureAnalysis.productDefects.top.length > 0
+      ? [
+          '| Defect | Affected URLs | Affected browsers | Severity |',
+          '| --- | --- | --- | --- |',
+          ...topDefectRows(model.failureAnalysis.productDefects).map((row) => `| ${row.map((cell) => cell.replace(/\|/g, '/')).join(' | ')} |`),
+          '',
+          topDefectsFootnote(model.failureAnalysis.productDefects),
+        ]
+      : [NO_PRODUCT_DEFECTS_TEXT]),
     '',
     '## All 20 pipeline stages',
     '',

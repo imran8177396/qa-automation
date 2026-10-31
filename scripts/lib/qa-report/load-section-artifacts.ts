@@ -13,6 +13,7 @@ import type {
   FailureAnalysisSummary,
 } from '../../failures/types';
 import { FAILURE_ANALYSIS_DISCLAIMER, FAILURE_ANALYSIS_LIMITATIONS } from '../../failures/types';
+import { summarizeProductDefects, type ProductDefectSummary } from '../../failures/product-defects';
 import type { RetestSection217, RetestSection217Row, RetestSummary } from '../../retest/types';
 import { RETEST_DISCLAIMER, RETEST_LIMITATIONS } from '../../retest/types';
 
@@ -626,6 +627,8 @@ export interface FailureAnalysisSectionModel {
   /** Missing-baseline results, shown in 2.15.1 and kept out of the failure counts. */
   baselineMissingCount: number;
   baselineRows: FailureAnalysisRow[];
+  /** Product defects grouped by fingerprint (Layer 1 "Top product defects"). */
+  productDefects: ProductDefectSummary;
   disclaimer: string;
   limitations: string[];
   missingReason: string;
@@ -727,6 +730,7 @@ export function loadFailureAnalysisSection(): FailureAnalysisSectionModel {
       rows: [],
       baselineMissingCount: 0,
       baselineRows: [],
+      productDefects: { groupCount: 0, top: [] },
       disclaimer: FAILURE_ANALYSIS_DISCLAIMER,
       limitations: [...FAILURE_ANALYSIS_LIMITATIONS],
       missingReason:
@@ -754,6 +758,9 @@ export function loadFailureAnalysisSection(): FailureAnalysisSectionModel {
     rows: failureRows,
     baselineMissingCount,
     baselineRows,
+    productDefects: summary?.failures?.length
+      ? summarizeProductDefects(summary.failures)
+      : (summary?.productDefects ?? { groupCount: 0, top: [] }),
     disclaimer: section216?.disclaimer ?? summary?.disclaimer ?? FAILURE_ANALYSIS_DISCLAIMER,
     limitations: summary?.limitations ?? [...FAILURE_ANALYSIS_LIMITATIONS],
     missingReason: failureRows.length === 0 ? 'no classified failures were present' : '',

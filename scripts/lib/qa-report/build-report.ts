@@ -13,6 +13,7 @@ import { writeEnterpriseHtml } from './enterprise-html';
 import { writeEnterprisePdf } from './enterprise-pdf';
 import { SectionRegistry } from './section-manifest';
 import { TableAudit } from './empty-table';
+import { NO_PRODUCT_DEFECTS_TEXT, topDefectRows, topDefectsFootnote } from './top-product-defects';
 
 function renderEnterpriseText(model: EnterpriseReportModel): string {
   const lines: string[] = [
@@ -38,6 +39,17 @@ function renderEnterpriseText(model: EnterpriseReportModel): string {
     '| Dimension | Status | Reason |',
     '| --- | --- | --- |',
     ...model.verdictBreakdown.map((row) => `| ${row.dimension} | ${row.muted ? `_${row.status}_` : row.status} | ${row.reason.replace(/\|/g, '/')} |`),
+    '',
+    '## Top product defects',
+    ...(model.failureAnalysis.productDefects.top.length > 0
+      ? [
+          '| Defect | Affected URLs | Affected browsers | Severity |',
+          '| --- | --- | --- | --- |',
+          ...topDefectRows(model.failureAnalysis.productDefects).map((row) => `| ${row.map((cell) => cell.replace(/\|/g, '/')).join(' | ')} |`),
+          '',
+          topDefectsFootnote(model.failureAnalysis.productDefects),
+        ]
+      : [NO_PRODUCT_DEFECTS_TEXT]),
     '',
     '## KPI Dashboard',
     `- Total UI Executions: ${model.kpi.totalUiExecutions}`,
