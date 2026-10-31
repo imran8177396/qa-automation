@@ -90,6 +90,7 @@ import {
 } from '../playwright-results';
 import { compareSuiteOriginToBaseUrl, NOT_AVAILABLE, resolveConfiguredPlaywrightBaseUrl } from '../suite-origin';
 import { displayEnvironment, displayTargetUrl } from './target-display';
+import { buildVerdictBreakdown, type VerdictBreakdownRow } from './verdict-breakdown';
 import {
   assertDiscoveryPrecedesExecution,
   stagePhaseForKey,
@@ -194,6 +195,8 @@ export interface EnterpriseReportModel {
   qualityCheckRecords: QualityCheck[];
   originMismatches: Array<{ suite: string; origin: string; baseUrl: string; product: boolean }>;
   suiteGroups: { passed: string[]; failed: string[]; notExecuted: string[] };
+  /** Layer 1 verdict breakdown, read from orchestrator stage results. */
+  verdictBreakdown: VerdictBreakdownRow[];
   stageTimeline: {
     available: boolean;
     rows: StageTimelineRow[];
@@ -1755,6 +1758,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
     qualityCheckRecords: allQuality,
     originMismatches,
     suiteGroups: stageGroups,
+    verdictBreakdown: buildVerdictBreakdown(orchestratorRaw?.stages ?? []),
     stageTimeline: {
       available: stageTimelineRows.length > 0,
       rows: stageTimelineRows,

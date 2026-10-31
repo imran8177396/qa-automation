@@ -65,6 +65,16 @@ function table(
   return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
+function verdictTable(rows: EnterpriseReportModel["verdictBreakdown"]): string {
+  const body = rows
+    .map(
+      (row) =>
+        `<tr class="${row.muted ? "muted" : ""}"><td>${escapeHtml(row.dimension)}</td><td class="${row.muted ? "" : statusClass(row.status)}">${escapeHtml(row.status)}</td><td>${escapeHtml(row.reason)}</td></tr>`
+    )
+    .join("");
+  return `<table class="verdict"><thead><tr><th>Dimension</th><th>Status</th><th>Reason</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
 function bullets(items: string[]): string {
   return `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
 }
@@ -198,6 +208,8 @@ export function generateEnterpriseHtml(
       page-break-after: avoid;
     }
     p { margin: 0.5rem 0 0.75rem; }
+    tr.muted td { color: var(--muted); font-style: italic; }
+    h2.verdict-title { color: var(--navy); font-size: 1.1rem; margin-top: 1.25rem; page-break-after: avoid; }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -331,6 +343,8 @@ export function generateEnterpriseHtml(
       ],
       'orchestrator stage groups were not present'
     )}
+    <h2 class="verdict-title">Verdict breakdown</h2>
+    ${verdictTable(model.verdictBreakdown)}
     ${heading('kpi')}
     <div class="kpi-grid">${kpiCards}</div>
     <p>Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${escapeHtml(model.passRates.productFormatted)}.</p>

@@ -277,6 +277,32 @@ function kpiTable(model: EnterpriseReportModel): Table {
   });
 }
 
+function verdictTable(rows: EnterpriseReportModel["verdictBreakdown"]): Table {
+  const widths = [2600, 1600, 5200];
+  const head = ["Dimension", "Status", "Reason"];
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    columnWidths: widths,
+    rows: [
+      new TableRow({
+        children: head.map((header, index) =>
+          cell(header, { bold: true, fill: COLORS.headerBg, color: COLORS.navy, width: widths[index] })
+        ),
+      }),
+      ...rows.map(
+        (row) =>
+          new TableRow({
+            children: [
+              cell(row.dimension, { width: widths[0], color: row.muted ? COLORS.muted : undefined }),
+              cell(row.status, { bold: !row.muted, width: widths[1], color: row.muted ? COLORS.muted : statusColor(row.status) }),
+              cell(row.reason, { width: widths[2], color: row.muted ? COLORS.muted : undefined }),
+            ],
+          })
+      ),
+    ],
+  });
+}
+
 function kvTable(rows: Array<{ label: string; value: string }>): Table {
   return table(
     ['Field', 'Value'],
@@ -393,6 +419,7 @@ export async function generateEnterpriseDocx(
       'orchestrator stage groups were not present'
     )
   );
+  children.push(h2('Verdict breakdown'), verdictTable(model.verdictBreakdown), spacer());
   children.push(h2('1.1 KPI Dashboard'), kpiTable(model), new Paragraph({ children: [new TextRun({ text: model.passRates.reconciliationNote, italics: true })] }), spacer());
   children.push(
     p(`Overall QA Status: ${model.meta.overallStatus}`, {
