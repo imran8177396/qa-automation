@@ -18,6 +18,7 @@ import {
   convertInchesToTwip,
 } from 'docx';
 import type { EnterpriseReportModel } from './enterprise-model';
+import { coverAttributeRows, PENDING_REVIEW_COVER_NOTE } from './cover-rows';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
@@ -360,23 +361,12 @@ export async function generateEnterpriseDocx(
     spacer(),
     table(
       ['Attribute', 'Details'],
-      [
-        ['Application', model.meta.applicationName],
-        ['Execution ID', model.meta.executionId],
-        ['Testing Phase', model.meta.testingPhase],
-        ['Environment', model.meta.environment],
-        ['Report Version', model.meta.reportVersion],
-        ['Execution Date', model.meta.executionDate],
-          ['Report timezone', model.meta.timezone],
-          ['Prepared By', model.meta.preparedBy],
-          ['Reviewed By', model.meta.reviewedBy],
-          ['Approval date', model.meta.approvalDate],
-          ['Distribution', model.meta.distribution],
-          ['Confidentiality', model.meta.confidentiality],
-          ['Overall QA Status', model.meta.overallStatus],
-      ],
+      coverAttributeRows(model.meta),
       4500
     ),
+    ...(model.meta.pendingReview
+      ? [p(PENDING_REVIEW_COVER_NOTE, { align: AlignmentType.CENTER, size: 18, color: COLORS.muted })]
+      : []),
     spacer(),
     p(
       'This document is a professional QA Test Execution / Test Summary Report generated from automation execution artifacts. It preserves original test results without modification.',
@@ -401,9 +391,6 @@ export async function generateEnterpriseDocx(
 
   // ===================== LAYER 1 =====================
   children.push(H('layer-1'));
-  if (model.meta.pendingReview) {
-    children.push(p('PENDING REVIEW — reviewer name is unset. This report is not approved.', { bold: true, color: COLORS.conditional, size: 24 }));
-  }
   for (const line of model.executiveSummary) {
     children.push(p(text(line)));
   }

@@ -202,7 +202,7 @@ export function formatPreparedBy(signOff: ReportSignOff): string {
 }
 
 export function formatReviewedBy(signOff: ReportSignOff): string {
-  if (isReviewerUnset(signOff)) return 'PENDING REVIEW';
+  if (isReviewerUnset(signOff)) return 'Pending reviewer sign-off';
   const role = signOff.reviewerRole.trim();
   return role ? `${signOff.reviewerName.trim()} (${role})` : signOff.reviewerName.trim();
 }

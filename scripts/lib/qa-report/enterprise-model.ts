@@ -90,6 +90,7 @@ import {
 } from '../playwright-results';
 import { compareSuiteOriginToBaseUrl, NOT_AVAILABLE, resolveConfiguredPlaywrightBaseUrl } from '../suite-origin';
 import { displayEnvironment, displayTargetUrl } from './target-display';
+import { resolveRevisionHistory } from './cover-rows';
 import { buildVerdictBreakdown, type VerdictBreakdownRow } from './verdict-breakdown';
 import {
   assertDiscoveryPrecedesExecution,
@@ -1727,9 +1728,10 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       preparedBy: formatPreparedBy(reportExtras.signOff),
       reviewedBy: formatReviewedBy(reportExtras.signOff),
       pendingReview,
-      approvalDate: reportExtras.signOff.approvalDate.trim() || NOT_AVAILABLE,
-      distribution: reportExtras.signOff.distribution.trim() || NOT_AVAILABLE,
-      confidentiality: reportExtras.signOff.confidentiality.trim() || NOT_AVAILABLE,
+      // Empty when qa.config.json report.signOff has no value; renderers omit the row (never invented).
+      approvalDate: reportExtras.signOff.approvalDate.trim(),
+      distribution: reportExtras.signOff.distribution.trim(),
+      confidentiality: reportExtras.signOff.confidentiality.trim(),
       timezone,
       executionId: loadExecutionIdentity()?.executionId ?? NOT_AVAILABLE,
       overallStatus,
@@ -1738,7 +1740,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
     },
     provenance,
     signOff: reportExtras.signOff,
-    revisionHistory: reportExtras.revisionHistory,
+    revisionHistory: resolveRevisionHistory(reportExtras.revisionHistory),
     criteria: reportExtras.criteria,
     retention: reportExtras.retention,
     criteriaEvaluation,
@@ -1948,13 +1950,13 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
         : []),
     ],
     environment: [
-      { label: 'Operating System', value: preflightRaw?.os ?? NOT_AVAILABLE },
+      { label: 'Operating System', value: provenance.osVersion },
       { label: 'Browsers', value: executedBrowsers.join(', ') || NOT_AVAILABLE },
       { label: 'Browser Version', value: 'Playwright managed engines (not a real-device lab)' },
       { label: 'Playwright Version', value: playwrightVersion },
       {
         label: 'Node.js Version',
-        value: preflightRaw?.checks?.find((row) => row.name === 'Node.js')?.detail ?? NOT_AVAILABLE,
+        value: provenance.nodeVersion,
       },
       { label: 'Postman CLI Version', value: postmanCliVersion },
       {
@@ -2254,9 +2256,8 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       `Automated QA execution used Playwright (UI/E2E), Postman CLI (API automation), and JMeter (${perfSummary?.profile ?? 'smoke'} performance; threshold ${perfSummary?.thresholds.status ?? 'undefined'}).`,
       `UI executions from ${playwrightSourceFile}: ${executions.length} total (${uniqueScenarios.length} unique scenarios across ${executedBrowsers.length} browser(s)). Result: ${pwPassed} passed, ${pwFailed} failed, ${pwSkipped} skipped. Pass rate (canonical): ${productPassFormatted}. ${canonicalReconciliationNote(uiPassFormatted)} Assertions passed / executed: ${assertionPassFormatted}.`,
       `API requests executed: ${apiRequests.length}. Performance samples collected: ${jmeter?.samples.length ?? 0}. Observed findings (not tickets): ${observedFindingCount}.`,
-      pendingReview
-        ? 'PENDING REVIEW — reviewer name is unset in qa.config.json report.signOff. This report is not approved.'
-        : `Reviewed by ${formatReviewedBy(reportExtras.signOff)}.`,
+      // Pending sign-off is stated once on the cover; it is not repeated in Layer 1.
+      ...(pendingReview ? [] : [`Reviewed by ${formatReviewedBy(reportExtras.signOff)}.`]),
       originMismatches.length > 0
         ? `INVALID origin (excluded from pass counts). Expected: ${expectedOrigin}. Observed: ${originMismatches.map((row) => `${row.suite} ${row.origin}`).join('; ')}.`
         : `Suite origin compared to ${expectedOrigin} where suite summaries were present.`,

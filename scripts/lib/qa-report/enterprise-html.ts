@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { EnterpriseReportModel } from './enterprise-model';
+import { coverAttributeRows, PENDING_REVIEW_COVER_NOTE } from './cover-rows';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
@@ -211,6 +212,7 @@ export function generateEnterpriseHtml(
       page-break-after: avoid;
     }
     p { margin: 0.5rem 0 0.75rem; }
+    p.draft-note { color: var(--muted); font-style: italic; font-size: 0.9rem; }
     tr.muted td { color: var(--muted); font-style: italic; }
     h2.verdict-title { color: var(--navy); font-size: 1.1rem; margin-top: 1.25rem; page-break-after: avoid; }
     table {
@@ -295,25 +297,11 @@ export function generateEnterpriseHtml(
           ? `<div class="status-banner conditional">QUICK CHECK — not a full run. Not tested: Firefox and WebKit (${escapeHtml('--fast quick check runs Chromium only')}). Retest (${escapeHtml('--fast does not re-run failures')}).</div>`
           : ''
       }
-      ${model.meta.pendingReview ? `<div class="status-banner conditional">PENDING REVIEW — reviewer is unset. This report is not approved.</div>` : ''}
+      ${model.meta.pendingReview ? `<p class="draft-note">${escapeHtml(PENDING_REVIEW_COVER_NOTE)}</p>` : ''}
       <p>Report timezone: ${escapeHtml(model.meta.timezone)}</p>
       ${t(
         ['Attribute', 'Details'],
-        [
-          ['Application', model.meta.applicationName],
-          ['Execution ID', model.meta.executionId],
-          ['Testing Phase', model.meta.testingPhase],
-          ['Environment', model.meta.environment],
-          ['Report Version', model.meta.reportVersion],
-          ['Execution Date', model.meta.executionDate],
-          ['Report timezone', model.meta.timezone],
-          ['Prepared By', model.meta.preparedBy],
-          ['Reviewed By', model.meta.reviewedBy],
-          ['Approval date', model.meta.approvalDate],
-          ['Distribution', model.meta.distribution],
-          ['Confidentiality', model.meta.confidentiality],
-          ['Overall QA Status', model.meta.overallStatus],
-        ],
+        coverAttributeRows(model.meta),
         'cover attributes were not populated'
       )}
       ${t(
@@ -333,7 +321,6 @@ export function generateEnterpriseHtml(
     )}
 
     ${heading('layer-1', 'h1')}
-    ${model.meta.pendingReview ? `<div class="status-banner conditional">PENDING REVIEW</div>` : ''}
     ${model.executiveSummary.map((textLine) => `<p>${line(textLine)}</p>`).join('')}
     ${t(
       ['Passed stages', 'Failed stages', 'Not-executed stages'],
