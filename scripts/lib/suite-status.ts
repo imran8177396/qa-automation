@@ -13,6 +13,8 @@ export const SUITE_STATUSES = [
   'REQUIRES_CONFIGURATION',
   /** Stage stopped by the environment (e.g. stage timeout) — no results produced; never a product FAIL. */
   'NOT_RUN',
+  /** The machine slept while the stage ran (heartbeat gap) — wall time is not trustworthy; never a product FAIL. */
+  'SUSPENDED',
 ] as const;
 
 export type SuiteStatus = (typeof SUITE_STATUSES)[number];

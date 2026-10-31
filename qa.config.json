@@ -279,6 +279,15 @@
   "statusPolicy": {
     "passWithFindingsMaxRate": 0.02
   },
+  "orchestrator": {
+    "timeouts": {
+      "preflight": 2,
+      "dependencies": 3
+    },
+    "suspendGapSeconds": 60,
+    "gracefulStopSeconds": 10,
+    "retrySuspendedOnce": true
+  },
   "playwright": {
     "enabled": true,
     "browsers": ["chromium", "firefox", "webkit"],

@@ -749,6 +749,19 @@ export interface QaConfig {
   statusPolicy?: {
     passWithFindingsMaxRate?: number;
   };
+  /**
+   * qa:all orchestrator tuning. timeouts: per-stage caps in MINUTES keyed by stage key (preflight, dependencies, …);
+   * unlisted stages keep the built-in defaults. A slow CI raises these instead of editing code.
+   * suspendGapSeconds: a silent gap this long in the orchestrator's 1s heartbeat means the machine slept.
+   * gracefulStopSeconds: how long a timed-out stage gets after a polite stop before it is force-killed.
+   * retrySuspendedOnce: re-run a stage once when the machine slept during it (default true).
+   */
+  orchestrator?: {
+    timeouts?: Record<string, number>;
+    suspendGapSeconds?: number;
+    gracefulStopSeconds?: number;
+    retrySuspendedOnce?: boolean;
+  };
   playwright: {
     enabled: boolean;
     /**

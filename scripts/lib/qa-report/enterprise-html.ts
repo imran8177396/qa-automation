@@ -43,7 +43,7 @@ function statusClass(status: string): string {
     return upper === 'BLOCKED' || upper === 'REQUIRES_CONFIGURATION' ? 'conditional' : '';
   }
   // Amber: findings exist but none is Critical/High and they are a tiny share of checks. Never green PASS.
-  if (upper === 'PASS_WITH_FINDINGS') return 'conditional';
+  if (upper === 'PASS_WITH_FINDINGS' || upper === 'SUSPENDED') return 'conditional';
   if (upper.includes('CONDITIONAL')) return 'conditional';
   if (upper.includes('BLOCKED') || upper.includes('REQUIRES_CONFIGURATION')) return 'conditional';
   // FLAKY is never styled as PASS — same non-pass bucket as FAIL / broken.

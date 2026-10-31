@@ -6,6 +6,9 @@ import { applyQaRuntimeEnv } from '../lib/runtime-env';
 import { formatStageTimeoutReason, timeoutMsForStageKey } from './stage-timeouts';
 import type { StageDefinition, StageResult } from './types';
 import { resolveStageOutcome } from './stage-outcome';
+import { loadConfig } from '../lib/load-config';
+import { DEFAULT_SUSPEND_GAP_MS, formatSuspendedReason, startWatchdog, type WatchdogSnapshot } from './suspend-watch';
+import { writeStageStub } from './stage-stubs';
 
 function commandLine(script: string, args: string[]): string {
   return [process.execPath, '--import', 'tsx', script, ...args].join(' ');
@@ -18,6 +21,66 @@ function stamp(): string {
 function resolveTimeoutMs(stage: StageDefinition): number {
   if (typeof stage.timeoutMs === 'number' && stage.timeoutMs > 0) return stage.timeoutMs;
   return timeoutMsForStageKey(stage.key);
+}
+
+export interface OrchestratorSettings {
+  suspendGapMs: number;
+  gracefulStopMs: number;
+  retrySuspendedOnce: boolean;
+}
+
+/** qa.config.json orchestrator.* with safe defaults; never throws. */
+export function orchestratorSettings(): OrchestratorSettings {
+  let cfg: ReturnType<typeof loadConfig>['orchestrator'];
+  try {
+    cfg = loadConfig().orchestrator;
+  } catch {
+    cfg = undefined;
+  }
+  const seconds = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0 ? value * 1000 : fallback;
+  return {
+    suspendGapMs: seconds(cfg?.suspendGapSeconds, DEFAULT_SUSPEND_GAP_MS),
+    gracefulStopMs: seconds(cfg?.gracefulStopSeconds, 10_000),
+    retrySuspendedOnce: cfg?.retrySuspendedOnce !== false,
+  };
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stop a stage the polite way first (so it can finish a write), then force it after `graceMs`.
+ * POSIX: SIGTERM to the group. Windows: taskkill without /F (a console child usually ignores it, which is why the
+ * force step follows).
+ */
+export async function stopProcessTree(pid: number, graceMs: number): Promise<void> {
+  if (!Number.isFinite(pid) || pid <= 0) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(pid), '/T'], { stdio: 'ignore', windowsHide: true });
+  } else {
+    try {
+      process.kill(-pid, 'SIGTERM');
+    } catch {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch {
+        return;
+      }
+    }
+  }
+  const deadline = Date.now() + graceMs;
+  while (Date.now() < deadline) {
+    if (!processAlive(pid)) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  killProcessTree(pid);
 }
 
 /** Kill a child and its descendants so a hung Playwright teardown cannot block qa:all. */
@@ -74,6 +137,8 @@ interface ProcessOutcome {
   launchError?: Error;
   timedOut?: boolean;
   timeoutMs?: number;
+  /** Heartbeat result: suspended time is excluded from the timeout and flags the stage SUSPENDED. */
+  watchdog?: WatchdogSnapshot;
 }
 
 /**
@@ -111,9 +176,11 @@ function finalizeStageResult(input: {
 
   if (outcome.timedOut) {
     const timeoutMs = outcome.timeoutMs ?? resolveTimeoutMs(stage);
-    const reason = formatStageTimeoutReason(stage.key, timeoutMs);
+    const reason =
+      formatStageTimeoutReason(stage.key, timeoutMs) +
+      (outcome.watchdog?.suspended ? ` The machine was also suspended for about ${Math.round(outcome.watchdog.suspendedMs / 60_000)} minute(s); that time was not counted toward the limit.` : '');
     logError(`${stage.name} NOT_RUN — ${reason}`);
-    return {
+    const timedOutResult: StageResult = {
       id: stage.id,
       key: stage.key,
       name: stage.name,
@@ -123,6 +190,34 @@ function finalizeStageResult(input: {
       finishedAt: completedAt,
       completedAt,
       durationMs,
+      reason,
+      command,
+      ...(outcome.watchdog?.suspended ? { activeDurationMs: outcome.watchdog.activeMs, suspendedMs: outcome.watchdog.suspendedMs } : {}),
+    };
+    try {
+      // So a downstream renderer reads an explicit NOT_RUN, never a missing or stale summary.
+      writeStageStub(timedOutResult);
+    } catch (stubError) {
+      logWarn(`Could not write the stub summary for ${stage.name}: ${stubError instanceof Error ? stubError.message : String(stubError)}`);
+    }
+    return timedOutResult;
+  }
+
+  if (outcome.watchdog?.suspended) {
+    const reason = formatSuspendedReason(outcome.watchdog);
+    logWarn(`${stage.name} SUSPENDED — ${reason}`);
+    return {
+      id: stage.id,
+      key: stage.key,
+      name: stage.name,
+      status: 'SUSPENDED',
+      exitCode: outcome.exitCode,
+      startedAt: startedAt.toISOString(),
+      finishedAt: completedAt,
+      completedAt,
+      durationMs,
+      activeDurationMs: outcome.watchdog.activeMs,
+      suspendedMs: outcome.watchdog.suspendedMs,
       reason,
       command,
     };
@@ -185,7 +280,7 @@ function childEnv(optionsEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  * (Playwright runner + browsers), not just the direct child — spawnSync's own
  * timeout left those running on Windows, so a 90 min cap ran for 10+ hours.
  */
-export function runChildStage(
+function runChildStageOnce(
   stage: StageDefinition,
   args: string[] = [],
   options: { env?: NodeJS.ProcessEnv } = {}
@@ -211,16 +306,17 @@ export function runChildStage(
 
     let timedOut = false;
     let settled = false;
-    const timer = setTimeout(() => {
+    const settings = orchestratorSettings();
+    const dog = startWatchdog({ timeoutMs, suspendGapMs: settings.suspendGapMs }, () => {
       timedOut = true;
-      if (child.pid) killProcessTree(child.pid);
-    }, timeoutMs);
+      if (child.pid) void stopProcessTree(child.pid, settings.gracefulStopMs);
+    });
 
     const finish = (outcome: ProcessOutcome) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      resolve(finalizeStageResult({ stage, command, startedAt, finishedAt: new Date(), outcome }));
+      const watchdog = dog.stop();
+      resolve(finalizeStageResult({ stage, command, startedAt, finishedAt: new Date(), outcome: { ...outcome, watchdog } }));
     };
 
     child.on('error', (launchError) => {
@@ -242,7 +338,7 @@ export function runChildStage(
  * captured and flushed per-stage on completion rather than inherited live,
  * so two stages' console output never interleaves mid-line.
  */
-export function runChildStageAsync(
+function runChildStageAsyncOnce(
   stage: StageDefinition,
   args: string[] = [],
   options: { env?: NodeJS.ProcessEnv } = {}
@@ -269,15 +365,11 @@ export function runChildStageAsync(
     let timedOut = false;
     let settled = false;
 
-    const timer = setTimeout(() => {
+    const settings = orchestratorSettings();
+    const dog = startWatchdog({ timeoutMs, suspendGapMs: settings.suspendGapMs }, () => {
       timedOut = true;
-      if (child.pid) killProcessTree(child.pid);
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        // Already exited.
-      }
-    }, timeoutMs);
+      if (child.pid) void stopProcessTree(child.pid, settings.gracefulStopMs);
+    });
 
     child.stdout?.on('data', (chunk: Buffer) => {
       output += chunk.toString();
@@ -289,10 +381,10 @@ export function runChildStageAsync(
     const finish = (outcome: ProcessOutcome) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      const watchdog = dog.stop();
       const finishedAt = new Date();
       console.log(output);
-      resolve(finalizeStageResult({ stage, command, startedAt, finishedAt, outcome }));
+      resolve(finalizeStageResult({ stage, command, startedAt, finishedAt, outcome: { ...outcome, watchdog } }));
     };
 
     child.on('error', (launchError) => {
@@ -311,6 +403,41 @@ export function runChildStageAsync(
       );
     });
   });
+}
+
+/**
+ * Runs a stage; if the machine slept during it (SUSPENDED) and retrySuspendedOnce is on, runs it once more.
+ * A clean second attempt replaces the first and says so in its reason; a second suspension stays SUSPENDED.
+ */
+export async function withSuspendRetry(
+  run: () => Promise<StageResult>,
+  retry: boolean = orchestratorSettings().retrySuspendedOnce
+): Promise<StageResult> {
+  const first = await run();
+  if (!retry || first.status !== 'SUSPENDED') return first;
+  logWarn(`${first.name} was SUSPENDED — retrying once.`);
+  const second = await run();
+  if (second.status === 'SUSPENDED') {
+    return { ...second, reason: `${second.reason ?? 'SUSPENDED'} Retried once; the machine was suspended again.` };
+  }
+  const note = `Retried once because the machine was suspended during the first attempt (wall ${Math.round(first.durationMs / 60_000)} min).`;
+  return { ...second, reason: second.reason ? `${second.reason} ${note}` : note };
+}
+
+export function runChildStage(
+  stage: StageDefinition,
+  args: string[] = [],
+  options: { env?: NodeJS.ProcessEnv } = {}
+): Promise<StageResult> {
+  return withSuspendRetry(() => runChildStageOnce(stage, args, options));
+}
+
+export function runChildStageAsync(
+  stage: StageDefinition,
+  args: string[] = [],
+  options: { env?: NodeJS.ProcessEnv } = {}
+): Promise<StageResult> {
+  return withSuspendRetry(() => runChildStageAsyncOnce(stage, args, options));
 }
 
 export function overallExitCode(results: StageResult[]): number {

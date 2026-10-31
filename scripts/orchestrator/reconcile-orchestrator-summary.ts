@@ -14,6 +14,8 @@ export interface OrchestratorStaleness {
   expectedStageCount: number;
   originalGeneratedAt: string | null;
   newestSuiteArtifactAt: string | null;
+  /** Expected stages that the original summary.json does not record, with the reason each is missing. */
+  missingStages: Array<{ key: string; name: string; reason: string }>;
   note: string;
 }
 
@@ -78,6 +80,10 @@ export function detectOrchestratorStaleness(input: {
   original: Pick<OrchestratorSummary, 'generatedAt' | 'stages'> | null;
   expectedStageCount: number;
   newestSuiteArtifactAt?: string | null;
+  /** Expected stage definitions; lets the note name the stages the summary is missing. */
+  expectedStages?: Array<{ key: string; name: string }>;
+  /** Reason a missing stage has no row (e.g. from its reconciled artifact status). */
+  missingReason?: (stage: { key: string; name: string }) => string | undefined;
 }): OrchestratorStaleness {
   const recordedStageCount = input.original?.stages?.length ?? 0;
   const expectedStageCount = input.expectedStageCount;
@@ -86,6 +92,17 @@ export function detectOrchestratorStaleness(input: {
     input.newestSuiteArtifactAt === undefined
       ? newestSuiteArtifactIso()
       : input.newestSuiteArtifactAt;
+  const recordedKeys = new Set((input.original?.stages ?? []).map((row) => row.key));
+  const missingStages = (input.expectedStages ?? [])
+    .filter((stage) => !recordedKeys.has(stage.key))
+    .map((stage) => ({
+      key: stage.key,
+      name: stage.name,
+      reason:
+        input.missingReason?.(stage) ??
+        'not recorded in reports/orchestrator/summary.json (the run stopped before it, or it was run on its own)',
+    }));
+  const missingText = missingStages.map((row) => ` Missing stage: ${row.name} — reason: ${row.reason}.`).join('');
   const partial = recordedStageCount > 0 && recordedStageCount < expectedStageCount;
   const artifactsNewer = Boolean(
     originalGeneratedAt && newestSuiteArtifactAt && newestSuiteArtifactAt > originalGeneratedAt
@@ -95,9 +112,9 @@ export function detectOrchestratorStaleness(input: {
   const stale = partial || (recordedStageCount === 0 && Boolean(newestSuiteArtifactAt));
   const lastRecorded = originalGeneratedAt ?? 'unknown';
   const note = partial
-    ? `Orchestrator summary is partial/stale: ${recordedStageCount} of ${expectedStageCount} stages recorded, last recorded ${lastRecorded}; later stages were run individually.`
+    ? `Orchestrator summary is partial/stale: ${recordedStageCount} of ${expectedStageCount} stages recorded, last recorded ${lastRecorded}; later stages were run individually.${missingText}`
     : recordedStageCount === 0
-      ? `Orchestrator summary is missing or empty; expected ${expectedStageCount} stages. Suite artifacts may still exist from individual runs.`
+      ? `Orchestrator summary is missing or empty; expected ${expectedStageCount} stages. Suite artifacts may still exist from individual runs.${missingText}`
       : artifactsNewer
         ? `Orchestrator summary records ${recordedStageCount} of ${expectedStageCount} stages (generated ${lastRecorded}). Suite artifacts were refreshed after that timestamp (${newestSuiteArtifactAt}); original summary is complete and preserved.`
         : `Orchestrator summary records ${recordedStageCount} of ${expectedStageCount} stages (generated ${lastRecorded}).`;
@@ -108,6 +125,7 @@ export function detectOrchestratorStaleness(input: {
     expectedStageCount,
     originalGeneratedAt,
     newestSuiteArtifactAt,
+    missingStages,
     note,
   };
 }
@@ -274,12 +292,17 @@ export function writeReconciledOrchestratorSummary(options?: {
   const original = readJsonIfExists<OrchestratorSummary>(
     at(path.join(PATHS.reports.orchestrator, 'summary.json'))
   );
+  const stages = expectedStages.map((stage) => resolveStageStatusFromArtifacts(stage, reportsRoot));
   const staleness = detectOrchestratorStaleness({
     original,
     expectedStageCount: expectedStages.length,
     newestSuiteArtifactAt: newestSuiteArtifactIso(SUITE_ARTIFACT_PATHS_FOR_STALENESS.map(at)),
+    expectedStages,
+    missingReason: (stage) => {
+      const row = stages.find((candidate) => candidate.key === stage.key);
+      return row ? `${row.status}${row.reason ? ` (${row.reason})` : ''} — no row in summary.json` : undefined;
+    },
   });
-  const stages = expectedStages.map((stage) => resolveStageStatusFromArtifacts(stage, reportsRoot));
   // Prefer original stage rows when the orch run recorded them (same key) — do not erase FAIL.
   const originalByKey = new Map((original?.stages ?? []).map((row) => [row.key, row]));
   const merged = stages.map((reconciled) => {
@@ -294,7 +317,7 @@ export function writeReconciledOrchestratorSummary(options?: {
       return { ...prior, reason: prior.reason ?? 'Preserved original FAIL from orchestrator summary' };
     }
     // A stage stopped by its timeout produced no trustworthy artifacts.
-    if (prior.status === 'NOT_RUN') return prior;
+    if (prior.status === 'NOT_RUN' || prior.status === 'SUSPENDED') return prior;
     // Prefer explicit REQUIRES_CONFIGURATION from artifacts over a diluted FAIL from orch.
     if (reconciled.status === 'REQUIRES_CONFIGURATION') return reconciled;
     if (reconciled.status === 'NOT_EXECUTED' && prior.status !== 'NOT_EXECUTED') return prior;
@@ -337,6 +360,7 @@ export function formatOrchestratorStalenessBanner(staleness: OrchestratorStalene
     staleness.note,
     `Partial: ${staleness.partial}  Stale: ${staleness.stale}`,
     `Recorded stages: ${staleness.recordedStageCount} / ${staleness.expectedStageCount}`,
+    ...(staleness.missingStages ?? []).map((row) => `Missing stage: ${row.name} — reason: ${row.reason}`),
     `Original generatedAt: ${staleness.originalGeneratedAt ?? 'n/a'}`,
     `Newest suite artifact: ${staleness.newestSuiteArtifactAt ?? 'n/a'}`,
     `Reconciled view: reports/orchestrator/reconciled-summary.json (original preserved)`,

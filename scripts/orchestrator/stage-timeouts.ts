@@ -10,6 +10,7 @@
  * (security/seo/content) reduces real elapsed time.
  */
 
+import { loadConfig } from '../lib/load-config';
 import { FAST_DEFAULT_STAGE_TIMEOUT_MS, FAST_STAGE_TIMEOUT_MS, isFastMode } from './fast-mode';
 
 const MINUTE = 60_000;
@@ -22,8 +23,10 @@ export const DEFAULT_STAGE_TIMEOUT_MS = 45 * MINUTE;
  * navigation + teardown on live sites previously hung (especially responsive).
  */
 export const STAGE_TIMEOUT_MS: Readonly<Record<string, number>> = {
-  preflight: 20 * MINUTE,
-  dependencies: 15 * MINUTE,
+  // Preflight took ~35 s locally and about a minute on a slow CI; deps/secrets is a local scan.
+  // Raise either through qa.config.json orchestrator.timeouts (minutes) on a slower runner.
+  preflight: 2 * MINUTE,
+  dependencies: 3 * MINUTE,
   discovery: 45 * MINUTE,
   inventory: 15 * MINUTE,
   intelligence: 10 * MINUTE,
@@ -59,12 +62,24 @@ export function totalConfiguredStageTimeoutBudgetMs(
   return keys.reduce((sum, key) => sum + timeoutMsForStageKey(key, {}), 0);
 }
 
+/** qa.config.json orchestrator.timeouts[key] in minutes, or null. Never throws (tests run without a config). */
+export function configuredStageTimeoutMs(key: string): number | null {
+  try {
+    const minutes = loadConfig().orchestrator?.timeouts?.[key];
+    return typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? minutes * MINUTE : null;
+  } catch {
+    return null;
+  }
+}
+
 export function timeoutMsForStageKey(key: string, env: NodeJS.ProcessEnv = process.env): number {
   if (isFastMode(env)) {
     const fast = FAST_STAGE_TIMEOUT_MS[key];
     if (typeof fast === 'number' && fast > 0) return fast;
     return FAST_DEFAULT_STAGE_TIMEOUT_MS;
   }
+  const fromConfig = configuredStageTimeoutMs(key);
+  if (fromConfig != null) return fromConfig;
   const configured = STAGE_TIMEOUT_MS[key];
   if (typeof configured === 'number' && configured > 0) return configured;
   return DEFAULT_STAGE_TIMEOUT_MS;

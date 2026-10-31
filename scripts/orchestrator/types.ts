@@ -45,6 +45,9 @@ export interface StageResult {
   reason?: string;
   command?: string;
   executedCount?: number;
+  /** Wall time minus time the machine spent suspended. Present only when a suspension was detected. */
+  activeDurationMs?: number;
+  suspendedMs?: number;
 }
 
 export interface OrchestratorContext {
