@@ -2,6 +2,14 @@ import fs from 'fs';
 import path from 'path';
 import type { EnterpriseReportModel } from './enterprise-model';
 import { buildMethodologyItems } from './methodology';
+import {
+  buildSecurityViews,
+  buildSeoViews,
+  SEO_COVERAGE_HEADERS,
+  SEO_DEFECT_HEADERS,
+  seoCoverageRows,
+  seoDefectRows,
+} from './seo-security-views';
 import { coverAttributeRows, PENDING_REVIEW_COVER_NOTE } from './cover-rows';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
@@ -102,6 +110,8 @@ export function generateEnterpriseHtml(
   const bulletsResolved = (items: string[]) =>
     `<ul>${items.map((item) => `<li>${line(item)}</li>`).join('')}</ul>`;
   const baselineRows = baselineCaptureRows(model.visual, model.failureAnalysis);
+  const seoViews = buildSeoViews(model.seo.findings);
+  const securityViews = buildSecurityViews(model.security.checklist, model.security.findings);
   const kpiCards = [
     ['UI Executions', String(model.kpi.totalUiExecutions)],
     ['Passed', String(model.kpi.passed)],
@@ -686,10 +696,18 @@ export function generateEnterpriseHtml(
         : [],
       'No SEO analysis is associated with this execution. reports/seo/results.json was not written; summary.json is used when present.'
     )}
+    <h3>SEO defects</h3>
     ${t(
-      ['Rule', 'Severity', 'Page', 'Detail'],
-      model.seo.findings.map((f) => [f.rule, f.severity, f.page, f.detail]),
-      model.seo.available ? 'No SEO findings were raised for the analyzed pages.' : 'SEO findings were not available'
+      SEO_DEFECT_HEADERS,
+      seoDefectRows(seoViews),
+      model.seo.available ? 'No SEO defects were raised for the analyzed pages.' : 'SEO findings were not available'
+    )}
+    <h3>SEO coverage summary</h3>
+    <p>One row per rule. The per-page metadata inventory (title, description, headings and similar) is written to reports/seo/inventory.json and not rendered here.</p>
+    ${t(
+      SEO_COVERAGE_HEADERS,
+      seoCoverageRows(seoViews),
+      model.seo.available ? 'No SEO rules were evaluated' : 'SEO findings were not available'
     )}
 
     ${heading('accessibility')}
@@ -740,16 +758,32 @@ export function generateEnterpriseHtml(
     ${heading('security')}
     <p>${escapeHtml(model.security.disclaimer || 'QA-level observation, not a pentest.')} See ${escapeHtml(registry.ref('methodology'))}.</p>
     <p>Source: ${escapeHtml(model.security.source)}. Status: ${escapeHtml(model.security.status)}.</p>
+    <h3>Site-wide header matrix</h3>
+    <p>One row per control, aggregated across all pages. A control that differs between pages shows both counts. The full per-page data stays in reports/security/results.json.</p>
     ${t(
-      ['Page', 'Control', 'Status', 'Observed value'],
-      model.security.checklist.map((row) => [row.page, row.control, row.status, row.observed]),
-      model.security.missingReason || 'no per-page security control observations were present'
+      ['Control', 'Status', 'Pages', 'Observed value'],
+      securityViews.matrix.map((row) => [row.control, row.status, String(row.pages), row.observed]),
+      model.security.missingReason || 'no site-wide security control observations were present'
     )}
     ${t(
-      ['Rule', 'Severity', 'Status', 'Page', 'Expected', 'Observed'],
-      model.security.findings.map((row) => [row.rule, row.severity, row.status, row.page, row.expected, row.actual]),
+      ['Rule', 'Severity', 'Status', 'Pages'],
+      securityViews.rules.map((row) => [row.rule, row.severity, row.status, String(row.pages)]),
       model.security.missingReason || 'no security findings were present'
     )}
+    <h3>Per-page security findings</h3>
+    <p>Page-specific controls only: cookies, directory listing and exposed source maps.</p>
+    ${t(
+      ['Page', 'Control', 'Status', 'Observed value'],
+      securityViews.perPageControls.map((row) => [row.page, row.control, row.status, row.observed]),
+      'no page-specific control observations were present'
+    )}
+    ${securityViews.perPageFindings.length > 0
+      ? t(
+          ['Rule', 'Severity', 'Status', 'Page', 'Expected', 'Observed'],
+          securityViews.perPageFindings.map((row) => [row.rule, row.severity, row.status, row.page, row.expected, row.actual]),
+          'no page-specific security findings were present'
+        )
+      : ''}
 
     ${heading('content')}
     <p>${escapeHtml(model.content.disclaimer || 'Business claims are not fact-checked without an authoritative expected value.')}</p>

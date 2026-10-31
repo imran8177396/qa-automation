@@ -19,6 +19,14 @@ import {
 } from 'docx';
 import type { EnterpriseReportModel } from './enterprise-model';
 import { buildMethodologyItems, METHODOLOGY_REFERENCE } from './methodology';
+import {
+  buildSecurityViews,
+  buildSeoViews,
+  SEO_COVERAGE_HEADERS,
+  SEO_DEFECT_HEADERS,
+  seoCoverageRows,
+  seoDefectRows,
+} from './seo-security-views';
 import { coverAttributeRows, PENDING_REVIEW_COVER_NOTE } from './cover-rows';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
@@ -811,12 +819,13 @@ export async function generateEnterpriseDocx(
       )
     );
     if (model.seo.findings.length > 0) {
+      const seoViews = buildSeoViews(model.seo.findings);
       children.push(
-        table(
-          ['Rule', 'Severity', 'Page', 'Detail'],
-          model.seo.findings.map((f) => [f.rule, f.severity, f.page, f.detail]),
-          1600
-        )
+        p('SEO defects', { bold: true }),
+        table(SEO_DEFECT_HEADERS, seoDefectRows(seoViews), 1800),
+        p('SEO coverage summary', { bold: true }),
+        p('One row per rule. The per-page metadata inventory is written to reports/seo/inventory.json and not rendered here.'),
+        table(SEO_COVERAGE_HEADERS, seoCoverageRows(seoViews), 1800)
       );
     } else {
       children.push(p('No SEO findings were raised for the analyzed pages.'));
@@ -850,11 +859,21 @@ export async function generateEnterpriseDocx(
     ),
     h('security'),
     p(`${model.security.disclaimer || 'QA-level observation, not a pentest.'} ${METHODOLOGY_REFERENCE}`),
+    p('Site-wide header matrix', { bold: true }),
+    p('One row per control, aggregated across all pages. A control that differs between pages shows both counts. The full per-page data stays in reports/security/results.json.'),
+    tbl(
+      ['Control', 'Status', 'Pages', 'Observed value'],
+      buildSecurityViews(model.security.checklist, model.security.findings).matrix.map((row) => [row.control, row.status, String(row.pages), row.observed]),
+      2400,
+      model.security.missingReason || 'no site-wide security control observations were present'
+    ),
+    p('Per-page security findings', { bold: true }),
+    p('Page-specific controls only: cookies, directory listing and exposed source maps.'),
     tbl(
       ['Page', 'Control', 'Status', 'Observed value'],
-      model.security.checklist.map((row) => [row.page, row.control, row.status, row.observed]),
+      buildSecurityViews(model.security.checklist, model.security.findings).perPageControls.map((row) => [row.page, row.control, row.status, row.observed]),
       1800,
-      model.security.missingReason || 'no per-page security control observations were present'
+      'no page-specific control observations were present'
     ),
     h('content'),
     p(model.content.disclaimer || 'Business claims are not fact-checked without an authoritative expected value.'),
@@ -980,13 +999,17 @@ export async function generateEnterpriseDocx(
       )
     );
     if (model.security.findings.length > 0) {
-      children.push(
-        table(
-          ['Rule', 'Severity', 'Status', 'Page', 'Detail'],
-          model.security.findings.map((row) => [row.rule, row.severity, row.status, row.page, row.actual || row.expected]),
-          1500
-        )
-      );
+      const views = buildSecurityViews(model.security.checklist, model.security.findings);
+      children.push(table(['Rule', 'Severity', 'Status', 'Pages'], views.rules.map((row) => [row.rule, row.severity, row.status, String(row.pages)]), 2000));
+      if (views.perPageFindings.length > 0) {
+        children.push(
+          table(
+            ['Rule', 'Severity', 'Status', 'Page', 'Detail'],
+            views.perPageFindings.map((row) => [row.rule, row.severity, row.status, row.page, row.actual || row.expected]),
+            1500
+          )
+        );
+      }
     }
   } else {
     children.push(p('Security suite summary was not available for this execution.'));

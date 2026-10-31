@@ -11,6 +11,7 @@ import { classifySeverity } from './severity';
 import { computeFinalVerdict, type FinalVerdict } from './verdict';
 import { writeProfessionalSqaReport, type ProfessionalReportPaths } from './write-enterprise-report';
 import { renderCanonicalFinalReportMd } from './render-canonical-summary';
+import { writeSeoInventory } from './write-seo-inventory';
 import { buildEnterpriseReportModel, type EnterpriseReportModel } from '../lib/qa-report/enterprise-model';
 import { assertDiscoveryPrecedesExecution, type StageTimeline } from '../lib/stage-timeline';
 import { writeFallbackCombinedReport, writeReportIndex } from './build-report-index';
@@ -85,6 +86,7 @@ export async function generateFinalQaReport(): Promise<{
     }
   }
 
+  if (model) writeSeoInventory(model.seo.findings);
   fs.mkdirSync(PATHS.reports.summary, { recursive: true });
   const jsonPath = path.join(PATHS.reports.summary, 'final-qa-report.json');
   const mdPath = path.join(PATHS.reports.summary, 'final-qa-report.md');
