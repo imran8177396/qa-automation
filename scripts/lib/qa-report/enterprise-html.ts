@@ -93,7 +93,6 @@ export function generateEnterpriseHtml(
     ['Failed', String(model.kpi.failed)],
     ['Skipped', String(model.kpi.skipped)],
     ['Pass rate', model.passRates.productFormatted],
-    ['UI runs passed / run', model.passRates.uiFormatted],
     ['Assertions passed / executed', model.passRates.assertionFormatted],
     ['UI Scenarios', String(model.kpi.uniqueUiScenarios)],
     ['Browsers', model.kpi.browserCoverage],
@@ -334,7 +333,9 @@ export function generateEnterpriseHtml(
     )}
     ${heading('kpi')}
     <div class="kpi-grid">${kpiCards}</div>
-    <p>Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${escapeHtml(model.passRates.productFormatted)}. UI runs passed / run: ${escapeHtml(model.passRates.uiFormatted)}. Assertions passed / executed: ${escapeHtml(model.passRates.assertionFormatted)}.</p>
+    <p>Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${escapeHtml(model.passRates.productFormatted)}.</p>
+    <p class="kpi-note">${escapeHtml(model.passRates.reconciliationNote)}</p>
+    <p>Assertions passed / executed: ${escapeHtml(model.passRates.assertionFormatted)}.</p>
     <div class="status-banner ${statusClass(model.meta.overallStatus)}">Overall QA Status: ${escapeHtml(model.meta.overallStatus)}</div>
     <p><strong>Release Decision Preview:</strong> ${escapeHtml(model.releaseRecommendation.decision)}</p>
 
@@ -394,7 +395,7 @@ export function generateEnterpriseHtml(
         ['Passed', String(model.playwright.passed)],
         ['Failed', String(model.playwright.failed)],
         ['Skipped', String(model.playwright.skipped)],
-        ['UI runs passed / run', model.playwright.passRate],
+        ['UI-only execution rate (subset of canonical)', model.playwright.passRate],
         ['Total Duration (ms)', String(model.playwright.durationMs)],
       ],
       'Playwright summary metrics were not populated'

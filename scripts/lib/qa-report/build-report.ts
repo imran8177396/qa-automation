@@ -40,7 +40,7 @@ function renderEnterpriseText(model: EnterpriseReportModel): string {
     `- Failed: ${model.kpi.failed}`,
     `- Skipped: ${model.kpi.skipped}`,
     `- Pass rate: ${model.passRates.productFormatted}`,
-    `- UI runs passed / run: ${model.passRates.uiFormatted}`,
+    `  - ${model.passRates.reconciliationNote}`,
     `- Assertions passed / executed: ${model.passRates.assertionFormatted}`,
     `- Unique UI Scenarios: ${model.kpi.uniqueUiScenarios}`,
     `- Browser Coverage: ${model.kpi.browserCoverage}`,

@@ -188,6 +188,8 @@ export interface EnterpriseReportModel {
     /** The only headline pass rate: canonical PASSED ÷ (PASSED + FAILED_PRODUCT). */
     product: LabelledPassRate | null;
     productFormatted: string;
+    /** One-line reconciliation shown under the canonical KPI; the UI-only rate is a subset of it. */
+    reconciliationNote: string;
   };
   qualityCheckRecords: QualityCheck[];
   originMismatches: Array<{ suite: string; origin: string; baseUrl: string; product: boolean }>;
@@ -1748,6 +1750,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       assertionFormatted: assertionPassFormatted,
       product: productRate,
       productFormatted: productPassFormatted,
+      reconciliationNote: canonicalReconciliationNote(uiPassFormatted),
     },
     qualityCheckRecords: allQuality,
     originMismatches,
@@ -2245,7 +2248,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
         ? `Pipeline result: ${pipelineModel.overallStatus}. Passed stages: ${stageGroups.passed.join(', ') || 'none'}. Failed stages: ${stageGroups.failed.join(', ') || 'none'}. Not-executed stages: ${stageGroups.notExecuted.join(', ') || 'none'}.`
         : `Orchestrator stage summary was not found; tool-level artifacts were used.`,
       `Automated QA execution used Playwright (UI/E2E), Postman CLI (API automation), and JMeter (${perfSummary?.profile ?? 'smoke'} performance; threshold ${perfSummary?.thresholds.status ?? 'undefined'}).`,
-      `UI executions from ${playwrightSourceFile}: ${executions.length} total (${uniqueScenarios.length} unique scenarios across ${executedBrowsers.length} browser(s)). Result: ${pwPassed} passed, ${pwFailed} failed, ${pwSkipped} skipped. UI runs passed / run: ${uiPassFormatted}. Assertions passed / executed: ${assertionPassFormatted}. Pass rate (canonical): ${productPassFormatted}.`,
+      `UI executions from ${playwrightSourceFile}: ${executions.length} total (${uniqueScenarios.length} unique scenarios across ${executedBrowsers.length} browser(s)). Result: ${pwPassed} passed, ${pwFailed} failed, ${pwSkipped} skipped. Pass rate (canonical): ${productPassFormatted}. ${canonicalReconciliationNote(uiPassFormatted)} Assertions passed / executed: ${assertionPassFormatted}.`,
       `API requests executed: ${apiRequests.length}. Performance samples collected: ${jmeter?.samples.length ?? 0}. Observed findings (not tickets): ${observedFindingCount}.`,
       pendingReview
         ? 'PENDING REVIEW — reviewer name is unset in qa.config.json report.signOff. This report is not approved.'
@@ -2319,4 +2322,9 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       bullets: releaseBullets,
     },
   };
+}
+
+/** The canonical rate is the headline; the UI-only rate is a subset and only reconciles against it here. */
+export function canonicalReconciliationNote(uiOnlyFormatted: string): string {
+  return `Canonical rate includes UI, e2e, visual, responsive, accessibility, cross-browser, smoke, localization and regression outcomes (not security, SEO or content). UI-only subset: ${uiOnlyFormatted}.`;
 }

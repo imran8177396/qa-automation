@@ -252,7 +252,6 @@ function kpiTable(model: EnterpriseReportModel): Table {
     ['Failed', String(model.kpi.failed)],
     ['Skipped', String(model.kpi.skipped)],
     ['Pass rate', model.passRates.productFormatted],
-    ['UI runs passed / run', model.passRates.uiFormatted],
     ['Assertions passed / executed', model.passRates.assertionFormatted],
     ['Unique UI Scenarios', String(model.kpi.uniqueUiScenarios)],
     ['Browser Coverage', model.kpi.browserCoverage],
@@ -394,7 +393,7 @@ export async function generateEnterpriseDocx(
       'orchestrator stage groups were not present'
     )
   );
-  children.push(h2('1.1 KPI Dashboard'), kpiTable(model), spacer());
+  children.push(h2('1.1 KPI Dashboard'), kpiTable(model), new Paragraph({ children: [new TextRun({ text: model.passRates.reconciliationNote, italics: true })] }), spacer());
   children.push(
     p(`Overall QA Status: ${model.meta.overallStatus}`, {
       bold: true,
@@ -482,7 +481,7 @@ export async function generateEnterpriseDocx(
         ['Passed', String(model.playwright.passed)],
         ['Failed', String(model.playwright.failed)],
         ['Skipped', String(model.playwright.skipped)],
-        ['UI runs passed / run', model.playwright.passRate],
+        ['UI-only execution rate (subset of canonical)', model.playwright.passRate],
         ['Total Duration (ms)', String(model.playwright.durationMs)],
       ],
       4500

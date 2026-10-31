@@ -151,6 +151,7 @@ export function renderCanonicalFinalReportMd(input: {
     'Coverage = covered (TESTED + FAILED) ÷ testable discovered items. Pass rate is a different figure and is never used as coverage.',
     '',
     `- Pass rate (canonical PASSED ÷ (PASSED + FAILED_PRODUCT)): ${model.passRates.productFormatted}`,
+    `- ${model.passRates.reconciliationNote}`,
     `- Testable items: ${totals.testableItems}`,
     `- Covered (TESTED + FAILED): ${totals.testedItems} (${totals.itemCoveragePercent}%)`,
     `- Uncovered: ${totals.uncoveredItems}`,
