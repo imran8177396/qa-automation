@@ -961,8 +961,8 @@ export function generateEnterpriseHtml(
     ${heading('trend')}
     <p>${escapeHtml(model.trend.note)}</p>
     ${t(
-      ['Metric', 'Current', 'Previous', 'Delta'],
-      model.trend.rows.map((row) => [row.metric, row.current, row.previous, row.delta]),
+      ['Metric', 'Current', 'Previous', 'Delta', 'Direction', '5-run average', 'Delta vs average', 'Direction vs average'],
+      model.trend.rows.map((row) => [row.metric, row.current, row.previous, row.delta, row.direction, row.average, row.deltaVsAverage, row.directionVsAverage]),
       'no trend KPIs were persisted'
     )}
 

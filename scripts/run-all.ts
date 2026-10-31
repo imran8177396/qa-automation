@@ -50,6 +50,7 @@ import {
 } from './lib/qa-report/execution-archive';
 import { generateMasterQaReport } from './reporting/generate-master-report';
 import { writePdfBesideHtml } from './reporting/write-report-pdf';
+import { recordRunHistory } from './orchestrator/record-run-history';
 import { writeReconciledOrchestratorSummary } from './orchestrator/reconcile-orchestrator-summary';
 import { applyQaRuntimeEnv } from './lib/runtime-env';
 import { ensurePlaywrightBrowsersInstalled } from './lib/ensure-playwright-browsers';
@@ -647,6 +648,8 @@ async function main(): Promise<void> {
   logSuccess(`Universal QA flow: ${PATHS.orchestratorUniversalFlow}`);
   logSuccess(`Quality gate: ${PATHS.orchestratorQualityGate}`);
   console.log(rollup.banner);
+
+  recordRunHistory();
 
   if (fixtureClose) {
     await fixtureClose();

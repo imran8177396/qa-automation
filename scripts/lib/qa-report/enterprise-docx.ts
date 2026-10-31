@@ -1200,9 +1200,9 @@ export async function generateEnterpriseDocx(
   children.push(h('analysis-conclusion'));
   for (const line of model.conclusion) children.push(p(line));
   children.push(h('trend'), p(model.trend.note), tbl(
-    ['Metric', 'Current', 'Previous', 'Delta'],
-    model.trend.rows.map((row) => [row.metric, row.current, row.previous, row.delta]),
-    2000,
+    ['Metric', 'Current', 'Previous', 'Delta', 'Direction', '5-run average', 'Delta vs average', 'Direction vs average'],
+    model.trend.rows.map((row) => [row.metric, row.current, row.previous, row.delta, row.direction, row.average, row.deltaVsAverage, row.directionVsAverage]),
+    1300,
     'no trend KPIs were persisted'
   ));
   children.push(pageBreak());

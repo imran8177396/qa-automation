@@ -756,6 +756,13 @@ export interface QaConfig {
    * gracefulStopSeconds: how long a timed-out stage gets after a polite stop before it is force-killed.
    * retrySuspendedOnce: re-run a stage once when the machine slept during it (default true).
    */
+  /**
+   * Run history for the §3.8 trend. keepRuns: how many run summaries to keep in reports/history (default 50,
+   * 0 = keep all). Only the oldest summaries beyond the limit are pruned.
+   */
+  history?: {
+    keepRuns?: number;
+  };
   orchestrator?: {
     timeouts?: Record<string, number>;
     suspendGapSeconds?: number;

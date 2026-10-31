@@ -279,6 +279,9 @@
   "statusPolicy": {
     "passWithFindingsMaxRate": 0.02
   },
+  "history": {
+    "keepRuns": 50
+  },
   "orchestrator": {
     "timeouts": {
       "preflight": 2,

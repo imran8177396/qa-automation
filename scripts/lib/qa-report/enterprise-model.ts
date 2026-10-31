@@ -27,7 +27,7 @@ import { formatLabelledPassRate } from './format-pass-rate';
 import { collectRunProvenance, provenanceAsRows, type RunProvenance } from './provenance';
 import { formatIsoOffset, reportTimezoneLabel, toIsoOffset } from './timestamps';
 import { loadExecutionIdentity } from './execution-archive';
-import { buildTrendRows, persistHistoryKpis, loadPreviousHistory, type HistoryKpis, type TrendDelta } from './history';
+import { buildRunTrendRows, listRunSummaries, trendNote, RUN_SUMMARY_SCHEMA, type RunSummary, type TrendRow } from './run-history';
 import {
   ensureReportConfigWritten,
   formatPreparedBy,
@@ -182,7 +182,9 @@ export interface EnterpriseReportModel {
   criteria: ReportCriteria;
   retention: ReportRetention;
   criteriaEvaluation: Array<{ criterion: string; result: string; detail: string }>;
-  trend: { note: string; rows: TrendDelta[] };
+  trend: { note: string; rows: TrendRow[] };
+  /** This run's compact summary. qa:all appends it to reports/history after the run; building the model never writes it. */
+  runSummary: RunSummary;
   passRates: {
     uiExecution: LabelledPassRate;
     assertion: LabelledPassRate;
@@ -1509,20 +1511,6 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
     ? assertDiscoveryPrecedesExecution(stageTimelineRows)
     : { ok: true, discoveryCompletedAt: NOT_AVAILABLE, firstExecutionStartedAt: NOT_AVAILABLE, violations: [] };
 
-  const historyKpis: HistoryKpis = {
-    generatedAt,
-    uiExecutionPassRate: uiPass.value,
-    assertionPassRate: assertionPass.value,
-    uniqueFindingsHigh: seoModel.available ? seoModel.high : null,
-    uniqueFindingsMedium: seoModel.available ? seoModel.medium : null,
-    uniqueFindingsLow: seoModel.available ? seoModel.low : null,
-    itemCoveragePercent: coverageRaw?.totals.itemCoveragePercent ?? null,
-    p95Ms: jmeterMetrics?.p95Ms ?? null,
-  };
-  const previousHistory = loadPreviousHistory();
-  const historyFile = persistHistoryKpis(historyKpis);
-  const trendRows = buildTrendRows(historyKpis, previousHistory === null ? null : previousHistory);
-  void historyFile;
 
   const blocking = reportExtras.criteria.releaseBlocking;
   const hasBlocker =
@@ -1605,6 +1593,31 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
     ? productPassRate({ passed: canonicalSummary.passedCount, failedProduct: canonicalSummary.failedProductCount })
     : null;
   const mixedRuns = canonicalMixedRunsLine(canonicalSummary);
+  const orEmpty = (value: number | null | undefined): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const stageStartTimes = pipelineModel.stages.map((row) => Date.parse(row.startedAt)).filter((ms) => Number.isFinite(ms));
+  const runSummary: RunSummary = {
+    schema: RUN_SUMMARY_SCHEMA,
+    executionId: loadExecutionIdentity()?.executionId ?? NOT_AVAILABLE,
+    startedAt: stageStartTimes.length > 0 ? new Date(Math.min(...stageStartTimes)).toISOString() : null,
+    finishedAt: new Date().toISOString(),
+    overallStatus,
+    canonicalPassRate: orEmpty(productRate?.value),
+    uiExecutionPassRate: orEmpty(uiPass.value),
+    itemCoveragePercent: orEmpty(coverageRaw?.totals.itemCoveragePercent),
+    defects: { ...findingDefects },
+    performance: {
+      p50Ms: orEmpty(jmeterMetrics?.p50Ms),
+      p90Ms: orEmpty(jmeterMetrics?.p90Ms),
+      p95Ms: orEmpty(jmeterMetrics?.p95Ms),
+    },
+    stages: pipelineModel.stages.map((row) => ({ name: row.name, status: row.status })),
+    gitCommitSha: provenance.gitCommitSha === NOT_AVAILABLE ? null : provenance.gitCommitSha,
+  };
+  // Earlier runs only: re-rendering the report of a run already in history must not compare it with itself.
+  const earlierRuns = listRunSummaries()
+    .map((row) => row.summary)
+    .filter((row) => row.executionId !== runSummary.executionId);
+  const trendRows = buildRunTrendRows(runSummary, earlierRuns);
   const productPassFormatted = productRate
     ? `${formatLabelledPassRate(productRate)}${mixedRuns ? ` — ${mixedRuns}` : ''}`
     : canonicalUnavailable
@@ -1749,9 +1762,10 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
     retention: reportExtras.retention,
     criteriaEvaluation,
     trend: {
-      note: previousHistory ? `Compared to previous run in reports/history.` : 'NO BASELINE',
+      note: trendNote(earlierRuns),
       rows: trendRows,
     },
+    runSummary,
     passRates: {
       uiExecution: uiPass,
       assertion: assertionPass,
