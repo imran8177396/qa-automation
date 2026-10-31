@@ -147,6 +147,7 @@ function statusColor(status: string): string {
   ) {
     return upper === 'BLOCKED' || upper === 'REQUIRES_CONFIGURATION' ? COLORS.conditional : COLORS.slate;
   }
+  if (upper === 'PASS_WITH_FINDINGS') return COLORS.conditional;
   if (upper.includes('CONDITIONAL')) return COLORS.conditional;
   if (upper.includes('BLOCKED') || upper.includes('REQUIRES_CONFIGURATION')) return COLORS.conditional;
   if (upper.includes('PASS') && !upper.includes('FAIL')) return COLORS.pass;

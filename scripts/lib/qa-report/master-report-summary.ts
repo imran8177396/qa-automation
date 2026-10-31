@@ -345,6 +345,7 @@ export function displaySectionStatus(status: string | undefined | null): MasterD
   }
   if (upper.includes('BLOCKED')) return 'BLOCKED';
   if (upper.includes('NOT_APPLICABLE') || upper === 'N/A' || upper.includes('NOT APPLICABLE')) return 'N/A';
+  if (upper === 'PASS_WITH_FINDINGS') return 'PASS_WITH_FINDINGS';
   if (upper === 'PARTIAL' || upper.includes('FAIL') || upper === 'ERROR' || upper === 'INVALID') return 'FAIL';
   if (upper.includes('PASS') && !upper.includes('FAIL')) return 'PASS';
   return String(status).trim();
@@ -355,7 +356,7 @@ export function statusTone(status: string): 'pass' | 'fail' | 'blocked' | 'not-t
   const upper = display.toUpperCase();
   if (upper === 'PASS') return 'pass';
   if (upper === 'FAIL' || upper === 'PARTIAL') return 'fail';
-  if (upper === 'BLOCKED') return 'blocked';
+  if (upper === 'BLOCKED' || upper === 'PASS_WITH_FINDINGS') return 'blocked';
   if (upper === 'NOT TESTED' || upper === 'N/A' || upper === NOT_AVAILABLE) return 'not-tested';
   return 'info';
 }

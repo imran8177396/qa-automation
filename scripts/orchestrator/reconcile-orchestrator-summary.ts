@@ -238,7 +238,7 @@ function rollupNames(stages: StageResult[]): {
     if (row.status === 'FAIL' || row.status === 'PARTIAL' || row.status === 'INVALID') {
       failed.push(row.name);
       sawFail = true;
-    } else if (row.status === 'PASS' || row.status === 'RECORDED') {
+    } else if (row.status === 'PASS' || row.status === 'RECORDED' || row.status === 'PASS_WITH_FINDINGS') {
       passed.push(row.name);
     } else {
       notExecuted.push(row.name);

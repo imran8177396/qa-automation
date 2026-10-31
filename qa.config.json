@@ -276,6 +276,9 @@
   "visual": {
     "requireMissingBaseline": false
   },
+  "statusPolicy": {
+    "passWithFindingsMaxRate": 0.02
+  },
   "playwright": {
     "enabled": true,
     "browsers": ["chromium", "firefox", "webkit"],

@@ -1,6 +1,7 @@
 import path from 'path';
 import { readJsonIfExists } from '../discovery/write-json';
 import { PATHS } from '../lib/paths';
+import { qualifiesForPassWithFindings, type FindingStats } from '../lib/pass-with-findings';
 import type { StageResult } from './types';
 
 export const SUITE_ROLLUP_LABELS = [
@@ -21,6 +22,7 @@ export type SuiteRollupLabel = (typeof SUITE_ROLLUP_LABELS)[number];
 /** Banner statuses: PASS / FAIL / WARNING / BLOCKED, plus honest extras and coverage %. */
 export type SuiteRollupStatus =
   | 'PASS'
+  | 'PASS_WITH_FINDINGS'
   | 'FAIL'
   | 'WARNING'
   | 'BLOCKED'
@@ -37,7 +39,7 @@ export interface SuiteRollupLine {
   detail?: string;
 }
 
-export interface FindingTally {
+export interface FindingTally extends FindingStats {
   failCount: number;
   warningCount: number;
   blockedCount: number;
@@ -64,6 +66,7 @@ export interface SuiteRollup {
 }
 
 const FAILED = new Set(['FAIL', 'INVALID', 'PARTIAL', 'ERROR']);
+// PASS_WITH_FINDINGS is deliberately not in FAILED and not a block: on its own it never makes OVERALL FAIL.
 
 function stageByKey(results: StageResult[], key: string): StageResult | undefined {
   return results.find((row) => row.key === key);
@@ -72,6 +75,7 @@ function stageByKey(results: StageResult[], key: string): StageResult | undefine
 function fromStage(status: string | undefined): SuiteRollupStatus {
   const value = (status ?? 'NOT_EXECUTED').trim().toUpperCase();
   if (value === 'PASS') return 'PASS';
+  if (value === 'PASS_WITH_FINDINGS') return 'PASS_WITH_FINDINGS';
   if (value === 'WARNING') return 'WARNING';
   if (value === 'BLOCKED') return 'BLOCKED';
   if (value === 'REQUIRES_CONFIGURATION') return 'REQUIRES_CONFIGURATION';
@@ -89,9 +93,22 @@ function notRunDetail(status: SuiteRollupStatus, stage?: StageResult): string | 
   return `${stage?.name ?? 'stage'} produced no results — ${stage?.reason ?? NOT_RUN_DETAIL}`;
 }
 
-function applyFindingTally(base: SuiteRollupStatus, tally: FindingTally | null | undefined): SuiteRollupStatus {
+/**
+ * `softenable` is true only for the SEO and content tallies. Security is never PASS_WITH_FINDINGS, and a
+ * failure the stage itself already marked FAIL/PARTIAL is never softened here.
+ */
+function applyFindingTally(
+  base: SuiteRollupStatus,
+  tally: FindingTally | null | undefined,
+  softenable = false
+): SuiteRollupStatus {
   if (!tally) return base;
-  if (tally.failCount > 0) return 'FAIL';
+  if (tally.failCount > 0) {
+    if (softenable && base !== 'FAIL' && base !== 'PARTIAL' && qualifiesForPassWithFindings(tally)) {
+      return 'PASS_WITH_FINDINGS';
+    }
+    return 'FAIL';
+  }
   if (base === 'FAIL' || base === 'PARTIAL') return base;
   if (tally.blockedCount > 0 && tally.passCount === 0 && tally.warningCount === 0) return 'BLOCKED';
   if (tally.warningCount > 0 && tally.failCount === 0) return 'WARNING';
@@ -104,6 +121,7 @@ function worstSeo(seoStage: SuiteRollupStatus, contentStage: SuiteRollupStatus):
     if (status === 'BLOCKED') return 3;
     if (status === 'NOT_EXECUTED' || status === 'NOT_RUN') return 2;
     if (status === 'WARNING') return 1;
+    if (status === 'PASS_WITH_FINDINGS') return 0.5;
     return 0;
   };
   return rank(contentStage) > rank(seoStage) ? contentStage : seoStage;
@@ -259,9 +277,10 @@ export function buildSuiteRollup(results: StageResult[], artifacts: SuiteRollupA
   const security = applyFindingTally(fromStage(stageByKey(results, 'security')?.status), artifacts.security);
   const seo = applyFindingTally(
     worstSeo(fromStage(stageByKey(results, 'seo')?.status), fromStage(stageByKey(results, 'content')?.status)),
-    artifacts.seo
+    artifacts.seo,
+    true
   );
-  const seoWithContent = applyFindingTally(seo, artifacts.content);
+  const seoWithContent = applyFindingTally(seo, artifacts.content, true);
   const jmeter = jmeterDisplay(performance, artifacts.jmeterStatus);
   const coverage = coverageLine(fromStage(stageByKey(results, 'coverage')?.status), artifacts.coveragePercent);
 

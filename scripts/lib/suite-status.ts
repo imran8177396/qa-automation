@@ -1,6 +1,8 @@
 /** Shared suite / stage statuses. Zero executed items must never resolve to PASS. */
 export const SUITE_STATUSES = [
   'PASS',
+  /** Findings exist but none is Critical/High and they are a tiny share of checks — see pass-with-findings.ts. */
+  'PASS_WITH_FINDINGS',
   'FAIL',
   'PARTIAL',
   'NOT_EXECUTED',
@@ -73,7 +75,7 @@ export interface StageGroupRollup {
 }
 
 const FAILED_GROUP = new Set(['FAIL', 'INVALID', 'PARTIAL', 'ERROR']);
-const PASSED_GROUP = new Set(['PASS']);
+const PASSED_GROUP = new Set(['PASS', 'PASS_WITH_FINDINGS']);
 
 /**
  * Layer 1 stage rollup: three groups. NOT_EXECUTED / DRY_RUN / RECORDED / BLOCKED /

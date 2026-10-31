@@ -5,6 +5,13 @@ import { PATHS } from '../lib/paths';
 import { PLAYWRIGHT_SUITE_OUTPUT_PATHS } from '../lib/playwright-suites';
 import { allureResultsPresent, dirHasHtmlIndex, listPlaywrightHtmlReports } from '../lib/report-kinds';
 import { resolveSuiteStatus, type SuiteStatus } from '../lib/suite-status';
+import {
+  isPassWithFindingsEligibleStage,
+  PASS_WITH_FINDINGS,
+  passWithFindingsMaxRate,
+  qualifiesForPassWithFindings,
+  type FindingStats,
+} from '../lib/pass-with-findings';
 import type { StageStatus } from './types';
 
 export interface ExecutedItemCounts {
@@ -310,12 +317,48 @@ export function readStageExecutedCounts(
   }
 }
 
+const FINDING_SUMMARY_DIRS: Record<string, string> = {
+  content: PATHS.reports.content,
+  seo: PATHS.reports.seo,
+  'console-network': PATHS.reports.consoleNetwork,
+  smoke: PATHS.reports.smoke,
+  localization: PATHS.reports.localization,
+};
+
+/**
+ * PASS_WITH_FINDINGS (Content, SEO, Console, Smoke, Localization only): a stage that would be FAIL or PARTIAL
+ * stays that way unless its summary shows findings, none Critical/High, under the configured share of checks.
+ * Security, accessibility and visual are never eligible.
+ */
+function softenToPassWithFindings(
+  key: string,
+  status: SuiteStatus,
+  at: ReportPath,
+  maxRate?: number
+): { status: SuiteStatus; reason?: string } {
+  if (status !== 'FAIL' && status !== 'PARTIAL') return { status };
+  if (!isPassWithFindingsEligibleStage(key)) return { status };
+  const dir = FINDING_SUMMARY_DIRS[key];
+  if (!dir) return { status };
+  const stats = readJsonIfExists<FindingStats>(at(path.join(dir, 'summary.json')));
+  const limit = maxRate ?? passWithFindingsMaxRate();
+  if (!stats || !qualifiesForPassWithFindings(stats, limit)) return { status };
+  const findings = stats.failCount ?? 0;
+  const checks = (stats.passCount ?? 0) + findings + (stats.warningCount ?? 0);
+  return {
+    status: PASS_WITH_FINDINGS,
+    reason: `PASS_WITH_FINDINGS — ${findings} finding(s) in ${checks} checks (${((findings / checks) * 100).toFixed(1)}%, limit ${(limit * 100).toFixed(1)}%), none Critical or High`,
+  };
+}
+
 export function resolveStageOutcome(input: {
   key: string;
   processStatus: StageStatus;
   processFailed: boolean;
   /** Defaults to the project reports/ folder. */
   reportsRoot?: string;
+  /** Overrides statusPolicy.passWithFindingsMaxRate (tests). */
+  passWithFindingsMaxRate?: number;
 }): { status: SuiteStatus; executedCount?: number; reason?: string } {
   const reportsRoot = input.reportsRoot ?? PATHS.reports.root;
   const at = reportPathUnder(reportsRoot);
@@ -384,16 +427,19 @@ export function resolveStageOutcome(input: {
     return { status: 'PASS' };
   }
 
-  return {
-    status: resolveSuiteStatus({
-      executedCount: counts.executedCount,
-      failedCount: counts.failedCount,
-      passedCount: counts.passedCount,
-      dryRun: counts.dryRun,
-      selectedCount: counts.selectedCount,
-      recorded: counts.recorded,
-      processFailed: input.processFailed,
-    }),
+  const resolved = resolveSuiteStatus({
     executedCount: counts.executedCount,
+    failedCount: counts.failedCount,
+    passedCount: counts.passedCount,
+    dryRun: counts.dryRun,
+    selectedCount: counts.selectedCount,
+    recorded: counts.recorded,
+    processFailed: input.processFailed,
+  });
+  const softened = softenToPassWithFindings(input.key, resolved, at, input.passWithFindingsMaxRate);
+  return {
+    status: softened.status,
+    executedCount: counts.executedCount,
+    ...(softened.reason ? { reason: softened.reason } : {}),
   };
 }

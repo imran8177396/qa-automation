@@ -140,6 +140,9 @@ function finalizeStageResult(input: {
   const resolvedOutcome = resolveStageOutcome({ key: stage.key, processStatus, processFailed });
 
   if (resolvedOutcome.status === 'PASS') logSuccess(`${stage.name} exited 0`);
+  else if (resolvedOutcome.status === 'PASS_WITH_FINDINGS') {
+    logWarn(`${stage.name} PASS_WITH_FINDINGS — ${resolvedOutcome.reason ?? 'findings below the configured threshold'}`);
+  }
   else if (
     resolvedOutcome.status === 'BLOCKED' ||
     resolvedOutcome.status === 'REQUIRES_CONFIGURATION'

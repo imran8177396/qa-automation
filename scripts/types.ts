@@ -742,6 +742,13 @@ export interface QaConfig {
   visual?: {
     requireMissingBaseline?: boolean;
   };
+  /**
+   * Status policy. passWithFindingsMaxRate: a Content/SEO/Console/Smoke/Localization stage whose findings are
+   * below this share of checks run (and none Critical/High) is PASS_WITH_FINDINGS instead of FAIL. Default 0.02.
+   */
+  statusPolicy?: {
+    passWithFindingsMaxRate?: number;
+  };
   playwright: {
     enabled: boolean;
     /**
