@@ -59,7 +59,7 @@ export function renderCanonicalFinalReportMd(input: {
   const pipeline = model.pipeline;
   const totalDurationMs = pipeline.stages.reduce((sum, row) => sum + (row.durationMs || 0), 0);
   const qualityWarnings = reportQualityWarnings(model.qualityCheckRecords);
-  const byClass = Object.entries(failures.byClass).filter(([, count]) => count > 0);
+  const byClass = Object.entries(failures.byClass).filter(([label, count]) => count > 0 && label !== 'BASELINE_MISSING');
   const uncovered = coverage.records.filter((row) => row.status === 'UNCOVERED');
   const blocked = coverage.records.filter((row) => row.status === 'BLOCKED');
   const untestable = coverage.records.filter((row) => row.status === 'UNTESTABLE');
@@ -167,7 +167,7 @@ export function renderCanonicalFinalReportMd(input: {
     '',
     '## Failure analysis (not defect tickets)',
     '',
-    `- Classified failures (raw rows): ${failures.totalFailures}`,
+    `- Classified failures: ${failures.headlineFailures ?? failures.totalFailures}${failures.baselineMissingCount ? ` (plus ${failures.baselineMissingCount} BASELINE_MISSING visual result(s), informational and not failures)` : ''}`,
     `- Defects grouped by root cause: ${failureRootCauseCount(failures)} (one rule on one selector, or one identical error message; raw rows stay in reports/failures/summary.json)`,
     `- Analyzer classes: ${byClass.map(([label, count]) => `${label} ${count}`).join(', ') || 'none'}`,
     '',

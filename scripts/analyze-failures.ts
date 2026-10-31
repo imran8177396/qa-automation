@@ -47,8 +47,9 @@ function main(): void {
     )
     .join(', ');
   if (summary.missingBaselineNotice) logWarn(summary.missingBaselineNotice);
+  if (summary.baselineMissingCount) logWarn(`${summary.baselineMissingCount} missing-baseline result(s) are BASELINE_MISSING (informational, not counted as failures).`);
   logWarn(
-    `${summary.totalFailures} failure(s) classified (${ownerSummary || 'see report'}) — original FAIL preserved. See reports/failures/`
+    `${summary.headlineFailures ?? summary.totalFailures} failure(s) classified (${ownerSummary || 'see report'}) — original FAIL preserved. See reports/failures/`
   );
 }
 

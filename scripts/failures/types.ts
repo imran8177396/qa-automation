@@ -3,6 +3,7 @@ import type { ExecutionFailureCategory } from './execution-category';
 
 export const FAILURE_CLASSES = [
   'ASSERTION_FAILURE',
+  'BASELINE_MISSING',
   'NAVIGATION_TIMEOUT',
   'ELEMENT_TIMEOUT',
   'NETWORK_ERROR',
@@ -69,6 +70,7 @@ export const FAILURE_CLASSIFICATION_RULES = [
   'MIXED_RETRY_OUTCOMES',
   'ERROR_TEXT_FLAKY',
   'ERROR_TEXT_ASSERTION',
+  'ERROR_TEXT_BASELINE_MISSING',
   'INSUFFICIENT_EVIDENCE',
 ] as const;
 
@@ -211,6 +213,8 @@ export function recommendationFor(classification: FailureClass): string {
   switch (classification) {
     case 'ASSERTION_FAILURE':
       return 'Review the assertion against observed application behavior; do not weaken the assertion to pass.';
+    case 'BASELINE_MISSING':
+      return 'Informational: no approved baseline existed, so this run captured none to compare. Review and approve baselines with npm run test:visual:update.';
     case 'NAVIGATION_TIMEOUT':
       return 'Investigate page-load or navigation slowness; retest may rerun this spec unchanged.';
     case 'ELEMENT_TIMEOUT':
@@ -327,6 +331,7 @@ export interface FailureAnalysisSection216 {
   disclaimer: string;
   byClass: Record<FailureClass, number>;
   byOwnerClass?: Record<OwnerFailureClass, number>;
+  baselineMissingCount?: number;
   applicationConfirmation?: ApplicationConfirmationCounts;
   missingBaselineNotice?: string | null;
   rows: FailureAnalysisSection216Row[];
@@ -337,6 +342,10 @@ export interface FailureAnalysisSummary {
   outcome?: FailureAnalysisOutcome;
   analyzed: number;
   totalFailures: number;
+  /** Missing-baseline results (class BASELINE_MISSING). Informational; not a failure when visual.requireMissingBaseline is false. */
+  baselineMissingCount?: number;
+  /** totalFailures minus baselineMissingCount — the figure reports show as failed executions. */
+  headlineFailures?: number;
   byClass: Record<FailureClass, number>;
   byOwnerClass?: Record<OwnerFailureClass, number>;
   applicationConfirmation?: ApplicationConfirmationCounts;

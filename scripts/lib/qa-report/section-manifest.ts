@@ -55,6 +55,7 @@ export const SECTION_MANIFEST: readonly ManifestSection[] = [
   { id: 'security', layer: 2, title: 'Security QA Analysis' },
   { id: 'content', layer: 2, title: 'Content QA' },
   { id: 'visual', layer: 2, title: 'Visual Regression' },
+  { id: 'visual-baselines', layer: 2, parentId: 'visual', title: 'Baselines captured this run' },
   { id: 'failure-analysis', layer: 2, title: 'Failure Analysis' },
   { id: 'retest', layer: 2, title: 'Retest' },
   { id: 'engine-results', layer: 2, title: 'Engine Results' },

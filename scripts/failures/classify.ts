@@ -1,4 +1,5 @@
 import { NOT_AVAILABLE } from '../lib/suite-origin';
+import { loadConfig } from '../lib/load-config';
 import {
   DEFAULT_CLASSIFICATION_TIMEOUTS_MS,
   timeoutMsFromErrorText,
@@ -70,6 +71,7 @@ const ASSERTION_TEXT =
   /expect\(|tohave|toequal|tobe\(|tocontain|tobestrict|expected:|received:|actual:|assertion/i;
 
 const TIMEOUT_TEXT = /timeout|timed out/i;
+const BASELINE_MISSING_TEXT = /A snapshot doesn't exist at/i;
 
 const CODE_FRAME_OR_STACK = /^\s*(>?\s*\d+\s*\||\|\s*\^|at\s)/;
 
@@ -115,7 +117,7 @@ interface BlockClassification {
 }
 
 /** Classifies one block from its text. Duration only relabels a timeout the text already names. */
-function classifyBlock(evidence: FailureEvidence): BlockClassification {
+function classifyBlock(evidence: FailureEvidence, requireMissingBaseline: boolean): BlockClassification {
   const text = stripAnsi(`${evidence.errorMessage}\n${evidence.stackTrace}`);
   const durationMs = durationValue(evidence);
 
@@ -124,7 +126,12 @@ function classifyBlock(evidence: FailureEvidence): BlockClassification {
   let confidence: ClassifiedFailure['confidence'] = 'low';
   let rationale = 'Insufficient evidence for a confident classification.';
 
-  if (NETWORK_TEXT.test(text) || DNS_FAILURE_TEXT.test(text)) {
+  if (BASELINE_MISSING_TEXT.test(text) && !requireMissingBaseline) {
+    classification = 'BASELINE_MISSING';
+    ruleFired = 'ERROR_TEXT_BASELINE_MISSING';
+    confidence = 'high';
+    rationale = 'No approved visual baseline exists, so none could be compared. Informational, not a failure (visual.requireMissingBaseline is false).';
+  } else if (NETWORK_TEXT.test(text) || DNS_FAILURE_TEXT.test(text)) {
     classification = 'NETWORK_ERROR';
     ruleFired = 'ERROR_TEXT_NETWORK';
     confidence = 'high';
@@ -192,7 +199,21 @@ function classifyBlock(evidence: FailureEvidence): BlockClassification {
   };
 }
 
-export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
+export interface ClassifyOptions {
+  /** Defaults to visual.requireMissingBaseline from qa.config.json. */
+  requireMissingBaseline?: boolean;
+}
+
+function configuredRequireMissingBaseline(): boolean {
+  try {
+    return loadConfig().visual?.requireMissingBaseline === true;
+  } catch {
+    return false;
+  }
+}
+
+export function classifyFailure(evidence: FailureEvidence, options: ClassifyOptions = {}): ClassifiedFailure {
+  const requireMissingBaseline = options.requireMissingBaseline ?? configuredRequireMissingBaseline();
   const excerptSource = [evidence.errorMessage, evidence.stackTrace]
     .filter((part) => part && part !== NOT_AVAILABLE)
     .join('\n');
@@ -207,9 +228,9 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
     blocks.length > 1
       ? blocks.map((block) => ({
           check: checkLabel(block),
-          result: classifyBlock({ ...withRefs, errorMessage: block, stackTrace: NOT_AVAILABLE }),
+          result: classifyBlock({ ...withRefs, errorMessage: block, stackTrace: NOT_AVAILABLE }, requireMissingBaseline),
         }))
-      : [{ check: checkLabel(blocks[0] ?? NOT_AVAILABLE), result: classifyBlock(withRefs) }];
+      : [{ check: checkLabel(blocks[0] ?? NOT_AVAILABLE), result: classifyBlock(withRefs, requireMissingBaseline) }];
   const chosen =
     parts.find((part) => part.result.owner.ownerClassification === 'APPLICATION') ??
     parts.find((part) => part.result.owner.ownerClassification !== 'UNKNOWN') ??
@@ -247,13 +268,15 @@ export function classifyFailure(evidence: FailureEvidence): ClassifiedFailure {
   };
 }
 
-export function classifyFailures(evidence: FailureEvidence[]): ClassifiedFailure[] {
-  return evidence.map(classifyFailure);
+export function classifyFailures(evidence: FailureEvidence[], options: ClassifyOptions = {}): ClassifiedFailure[] {
+  const requireMissingBaseline = options.requireMissingBaseline ?? configuredRequireMissingBaseline();
+  return evidence.map((row) => classifyFailure(row, { requireMissingBaseline }));
 }
 
 export function summarizeByClass(failures: ClassifiedFailure[]): Record<FailureClass, number> {
   const base: Record<FailureClass, number> = {
     ASSERTION_FAILURE: 0,
+    BASELINE_MISSING: 0,
     NAVIGATION_TIMEOUT: 0,
     ELEMENT_TIMEOUT: 0,
     NETWORK_ERROR: 0,

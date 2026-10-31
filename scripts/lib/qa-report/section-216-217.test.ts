@@ -21,6 +21,7 @@ test('2.16 maps section-2.16 rows and does not invent confidence or tickets', ()
     disclaimer: 'Classifications are evidence-based and are not defect tickets.',
     byClass: {
       ASSERTION_FAILURE: 1,
+      BASELINE_MISSING: 0,
       NAVIGATION_TIMEOUT: 0,
       ELEMENT_TIMEOUT: 0,
       NETWORK_ERROR: 0,

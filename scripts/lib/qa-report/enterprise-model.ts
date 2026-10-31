@@ -1403,7 +1403,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       ? `Content QA evidence is structural only (${contentModel.failCount} failure(s), ${contentModel.passCount} pass(es)). Business claims are not marked true or false without an authoritative expected value.`
       : 'Content QA evidence was not collected in this execution.',
     failureModel.available
-      ? `Failure analysis classified ${failureModel.analyzed} failed execution(s). Classifications are evidence-based and are not defect tickets. Tests were not modified to force a pass.`
+      ? `Failure analysis classified ${failureModel.analyzed} failed execution(s). Classifications are evidence-based and are not defect tickets. Tests were not modified to force a pass.${baselineInfoSentence(failureModel.baselineMissingCount)}`
       : 'Failure analysis was not associated with this execution. Run npm run analyze:failures.',
     coverageRaw
       ? `Coverage is ${coverageRaw.totals.testedItems}/${coverageRaw.totals.testableItems} discovered testable items (${coverageRaw.totals.itemCoveragePercent}%). Inventory executions passed / executed (${
@@ -2117,7 +2117,7 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
       recorded: observedFindingCount > 0,
       note:
         observedFindingCount > 0
-          ? `No external defect tickets (Jira/Azure DevOps) were provided. Counts below are observed automation findings from SEO, content, accessibility, and security artifacts — not a ticketing system. ${failureModel.analyzed} leftover execution failure(s) were classified.`
+          ? `No external defect tickets (Jira/Azure DevOps) were provided. Counts below are observed automation findings from SEO, content, accessibility, and security artifacts — not a ticketing system. ${failureModel.analyzed} leftover execution failure(s) were classified.${baselineInfoSentence(failureModel.baselineMissingCount)}`
           : 'No defects were recorded in the provided test execution results.',
       critical: findingDefects.critical,
       high: findingDefects.high,
@@ -2331,4 +2331,9 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
 /** The canonical rate is the headline; the UI-only rate is a subset and only reconciles against it here. */
 export function canonicalReconciliationNote(uiOnlyFormatted: string): string {
   return `Canonical rate includes UI, e2e, visual, responsive, accessibility, cross-browser, smoke, localization and regression outcomes (not security, SEO or content). UI-only subset: ${uiOnlyFormatted}.`;
+}
+
+/** One informational sentence; baseline captures are not failures and never enter failure counts. */
+export function baselineInfoSentence(count: number): string {
+  return count > 0 ? ` ${count} missing-baseline visual result(s) are BASELINE_MISSING (informational, not failures; see the Baselines captured this run section).` : '';
 }

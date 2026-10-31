@@ -22,6 +22,8 @@ import { QA_PLAYWRIGHT_SUITE_ENV, playwrightSuiteHtmlDir, playwrightSuiteResults
 import { completePlaywrightSuite, preparePlaywrightSuite } from './lib/playwright-suite-summary';
 import { applyCliWebsiteTarget, resolveConfiguredPlaywrightBaseUrl } from './lib/suite-origin';
 import { classifyVisualBaseline } from './visual/baseline-outcome';
+import { scanVisualBaselines } from './visual/missing-baselines';
+import { loadPlaywrightJsonReport } from './lib/playwright-results';
 import { stripWebsiteTargetArgs } from './orchestrator/resolve-url';
 
 async function main(): Promise<void> {
@@ -129,18 +131,31 @@ async function main(): Promise<void> {
         ? 'Mismatches are failures. They are not written back to visual-baselines/. Target is the local fixture.'
         : 'A screenshot that does not match an approved baseline is FAIL. A missing baseline is BASELINE_MISSING and is not a release failure unless visual.requireMissingBaseline is true.',
     ...(() => {
+      const requireMissingBaseline = config.visual?.requireMissingBaseline === true;
       const baseline = classifyVisualBaseline({
         compared: passed,
         baselinePresent: passed,
         matched: passed ? true : null,
-        requireMissingBaseline: config.visual?.requireMissingBaseline === true,
+        requireMissingBaseline,
       });
+      const scan = scanVisualBaselines(
+        loadPlaywrightJsonReport(playwrightSuiteResultsPath('visual')),
+        requireMissingBaseline
+      );
+      // Only missing baselines failed, and policy does not require them: BASELINE_MISSING, not FAIL.
+      const onlyMissingBaselines =
+        !passed && !requireMissingBaseline && scan.missing.length > 0 && scan.otherFailureCount === 0;
       return {
-        baselineOutcome: passed ? baseline.outcome : 'NEEDS_REVIEW',
+        baselineOutcome: passed ? baseline.outcome : onlyMissingBaselines ? 'BASELINE_MISSING' : 'NEEDS_REVIEW',
         baselineOutcomeReason: passed
           ? baseline.reason
-          : 'Playwright did not pass. Pixel comparison details were not classified as a product mismatch without a recorded baseline and actual image.',
-        baselineReleaseFailure: passed ? false : config.visual?.requireMissingBaseline === true,
+          : onlyMissingBaselines
+            ? `${scan.missing.length} visual result(s) had no approved baseline. This is BASELINE_MISSING, not a product mismatch (visual.requireMissingBaseline is false).`
+            : 'Playwright did not pass. Pixel comparison details were not classified as a product mismatch without a recorded baseline and actual image.',
+        baselineReleaseFailure: passed ? false : requireMissingBaseline,
+        baselineMissingCount: scan.missing.length,
+        baselineOtherFailureCount: scan.otherFailureCount,
+        baselinesMissing: scan.missing,
       };
     })(),
   });

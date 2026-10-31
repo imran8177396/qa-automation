@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { EnterpriseReportModel } from './enterprise-model';
+import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
 import { SectionRegistry, resolveRefTokens } from './section-manifest';
 import { TableAudit, prepareTableRows } from './empty-table';
@@ -97,6 +98,7 @@ export function generateEnterpriseHtml(
   const line = (value: string) => escapeHtml(resolveRefTokens(value, registry));
   const bulletsResolved = (items: string[]) =>
     `<ul>${items.map((item) => `<li>${line(item)}</li>`).join('')}</ul>`;
+  const baselineRows = baselineCaptureRows(model.visual, model.failureAnalysis);
   const kpiCards = [
     ['UI Executions', String(model.kpi.totalUiExecutions)],
     ['Passed', String(model.kpi.passed)],
@@ -784,6 +786,13 @@ export function generateEnterpriseHtml(
       ]),
       model.visual.missingReason || 'no per-page visual diffs were present'
     )}
+    ${baselineRows.length > 0 ? `${heading('visual-baselines')}
+    <p>${escapeHtml(BASELINE_CAPTURE_NOTE)}</p>
+    ${t(
+      ['Test', 'Browser', 'Expected baseline path'],
+      baselineRows.map((row) => [row.test, row.browser, row.expectedPath]),
+      'no baseline captures were present'
+    )}` : ''}
 
     ${heading('failure-analysis')}
     <p><strong>Classifications are evidence-based and are not defect tickets.</strong></p>
@@ -794,6 +803,7 @@ export function generateEnterpriseHtml(
       Object.entries(model.failureAnalysis.byClass).map(([label, count]) => [label, String(count)]),
       model.failureAnalysis.missingReason || 'failure analysis recorded no class counts'
     )}
+    ${model.failureAnalysis.baselineMissingCount > 0 ? `<p>${escapeHtml(`${model.failureAnalysis.baselineMissingCount} BASELINE_MISSING result(s) are informational and excluded from these counts (see ${registry.number('visual-baselines')}).`)}</p>` : ''}
     ${t(
       ['Test ID', 'Classification', 'Evidence excerpt', 'Rule fired'],
       model.failureAnalysis.rows.map((row) => [

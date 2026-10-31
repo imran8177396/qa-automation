@@ -111,9 +111,18 @@ export interface VisualDiffRow {
   diffPath: string;
 }
 
+export interface VisualBaselineCaptureRow {
+  test: string;
+  project: string;
+  expectedPath: string;
+  status: string;
+}
+
 export interface VisualSectionModel {
   available: boolean;
   status: string;
+  /** Missing-baseline results (informational) — rendered in 2.15.1. */
+  baselinesMissing: VisualBaselineCaptureRow[];
   source: string;
   baselineCount: number | typeof NOT_AVAILABLE;
   comparedCount: number | typeof NOT_AVAILABLE;
@@ -401,6 +410,8 @@ interface VisualSummaryFile {
   newBaselineCount?: number;
   diffs?: VisualDiffRow[];
   threshold?: number | string;
+  baselineOutcome?: string;
+  baselinesMissing?: VisualBaselineCaptureRow[];
 }
 
 function countFilesRecursive(dir: string): number {
@@ -424,6 +435,7 @@ export function loadVisualSection(): VisualSectionModel {
     return {
       available: false,
       status: 'NOT_EXECUTED',
+      baselinesMissing: [],
       source: NOT_AVAILABLE,
       baselineCount: 0,
       comparedCount: NOT_AVAILABLE,
@@ -438,6 +450,7 @@ export function loadVisualSection(): VisualSectionModel {
     return {
       available: Boolean(summary),
       status: 'NOT_EXECUTED',
+      baselinesMissing: summary?.baselinesMissing ?? [],
       source: summary ? 'reports/visual/summary.json' : NOT_AVAILABLE,
       baselineCount: 0,
       comparedCount: summary?.comparedCount ?? NOT_AVAILABLE,
@@ -450,7 +463,15 @@ export function loadVisualSection(): VisualSectionModel {
 
   return {
     available: true,
-    status: summary?.passed === false ? 'FAIL' : summary?.passed === true ? 'PASS' : 'RECORDED',
+    baselinesMissing: summary?.baselinesMissing ?? [],
+    status:
+      summary?.baselineOutcome === 'BASELINE_MISSING'
+        ? 'BASELINE_MISSING'
+        : summary?.passed === false
+          ? 'FAIL'
+          : summary?.passed === true
+            ? 'PASS'
+            : 'RECORDED',
     source: summary ? 'reports/visual/summary.json' : 'visual-baselines/',
     baselineCount: summary?.baselineCount ?? baselineCount,
     comparedCount: summary?.comparedCount ?? NOT_AVAILABLE,
@@ -598,9 +619,13 @@ export interface FailureAnalysisSectionModel {
   available: boolean;
   status: string;
   source: string;
+  /** Headline failed executions — excludes BASELINE_MISSING (informational). */
   analyzed: number;
   byClass: Record<string, number>;
   rows: FailureAnalysisRow[];
+  /** Missing-baseline results, shown in 2.15.1 and kept out of the failure counts. */
+  baselineMissingCount: number;
+  baselineRows: FailureAnalysisRow[];
   disclaimer: string;
   limitations: string[];
   missingReason: string;
@@ -700,6 +725,8 @@ export function loadFailureAnalysisSection(): FailureAnalysisSectionModel {
       analyzed: 0,
       byClass: {},
       rows: [],
+      baselineMissingCount: 0,
+      baselineRows: [],
       disclaimer: FAILURE_ANALYSIS_DISCLAIMER,
       limitations: [...FAILURE_ANALYSIS_LIMITATIONS],
       missingReason:
@@ -710,8 +737,13 @@ export function loadFailureAnalysisSection(): FailureAnalysisSectionModel {
   const source = section216
     ? 'reports/failures/section-2.16.json'
     : 'reports/failures/summary.json';
-  const byClass = section216?.byClass ?? summary?.byClass ?? {};
-  const analyzed = summary?.analyzed ?? summary?.totalFailures ?? rows.length;
+  const rawByClass = section216?.byClass ?? summary?.byClass ?? {};
+  const { BASELINE_MISSING: baselineByClass = 0, ...byClass } = rawByClass as Record<string, number>;
+  const baselineRows = rows.filter((row) => row.classification === 'BASELINE_MISSING');
+  const failureRows = rows.filter((row) => row.classification !== 'BASELINE_MISSING');
+  const baselineMissingCount = baselineRows.length || baselineByClass;
+  const rawAnalyzed = summary?.analyzed ?? summary?.totalFailures ?? rows.length;
+  const analyzed = summary?.headlineFailures ?? Math.max(0, rawAnalyzed - baselineMissingCount);
 
   return {
     available: true,
@@ -719,10 +751,12 @@ export function loadFailureAnalysisSection(): FailureAnalysisSectionModel {
     source,
     analyzed,
     byClass,
-    rows,
+    rows: failureRows,
+    baselineMissingCount,
+    baselineRows,
     disclaimer: section216?.disclaimer ?? summary?.disclaimer ?? FAILURE_ANALYSIS_DISCLAIMER,
     limitations: summary?.limitations ?? [...FAILURE_ANALYSIS_LIMITATIONS],
-    missingReason: rows.length === 0 ? 'no classified failures were present' : '',
+    missingReason: failureRows.length === 0 ? 'no classified failures were present' : '',
   };
 }
 
@@ -781,12 +815,23 @@ export function mapRetestRows(
   return [];
 }
 
+/** Test IDs classified BASELINE_MISSING — informational, so they are not retest candidates or rows. */
+function loadBaselineMissingTestIds(): Set<string> {
+  const summary = readJsonIfExists<FailureAnalysisSummary>(path.join(PATHS.reports.failures, 'summary.json'));
+  return new Set(
+    (summary?.failures ?? []).filter((row) => row.classification === 'BASELINE_MISSING').map((row) => row.testId)
+  );
+}
+
 export function loadRetestSection(options: { enabled: boolean }): RetestSectionModel {
   const sectionPath = path.join(PATHS.reports.retest, 'section-2.17.json');
   const summaryPath = path.join(PATHS.reports.retest, 'summary.json');
   const section217 = readJsonIfExists<RetestSection217>(sectionPath);
   const summary = readJsonIfExists<RetestSummary>(summaryPath);
-  const items = mapRetestRows(section217, summary);
+  const baselineIds = loadBaselineMissingTestIds();
+  const allItems = mapRetestRows(section217, summary);
+  const items = allItems.filter((row) => !baselineIds.has(row.testId));
+  const baselineRemoved = allItems.length - items.length;
 
   const missingReason = options.enabled
     ? 'reports/retest/section-2.17.json was not present.'
@@ -858,7 +903,8 @@ export function loadRetestSection(options: { enabled: boolean }): RetestSectionM
     reason,
     dryRun: false,
     selected: summary?.selected ?? items.length,
-    notSelected: summary?.notSelected ?? 0,
+    notSelected:
+      summary?.notSelected === undefined ? 0 : Math.max(0, summary.notSelected - baselineRemoved),
     executed,
     runCount,
     stabilityVerdict:

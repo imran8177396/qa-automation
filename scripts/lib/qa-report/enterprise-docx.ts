@@ -18,6 +18,7 @@ import {
   convertInchesToTwip,
 } from 'docx';
 import type { EnterpriseReportModel } from './enterprise-model';
+import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { sanitizeDocxText } from '../../../npm-docs/sanitize-text';
 import { SectionRegistry, resolveRefTokens } from './section-manifest';
 import { TableAudit, prepareTableRows } from './empty-table';
@@ -887,6 +888,18 @@ export async function generateEnterpriseDocx(
       1400,
       model.visual.missingReason || 'no per-page visual diffs were present'
     ),
+    ...(baselineCaptureRows(model.visual, model.failureAnalysis).length > 0
+      ? [
+          h('visual-baselines'),
+          p(BASELINE_CAPTURE_NOTE),
+          tbl(
+            ['Test', 'Browser', 'Expected baseline path'],
+            baselineCaptureRows(model.visual, model.failureAnalysis).map((row) => [row.test, row.browser, row.expectedPath]),
+            3000,
+            'no baseline captures were present'
+          ),
+        ]
+      : []),
     h('failure-analysis'),
     p('Classifications are evidence-based and are not defect tickets.', { bold: true }),
     p(model.failureAnalysis.disclaimer),
@@ -897,6 +910,13 @@ export async function generateEnterpriseDocx(
       3000,
       model.failureAnalysis.missingReason || 'failure analysis recorded no class counts'
     ),
+    ...(model.failureAnalysis.baselineMissingCount > 0
+      ? [
+          p(
+            `${model.failureAnalysis.baselineMissingCount} BASELINE_MISSING result(s) are informational and excluded from these counts (see ${registry.number('visual-baselines')}).`
+          ),
+        ]
+      : []),
     tbl(
       ['Test ID', 'Classification', 'Evidence excerpt', 'Rule fired'],
       model.failureAnalysis.rows.map((row) => [
