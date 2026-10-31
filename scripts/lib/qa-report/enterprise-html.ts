@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { EnterpriseReportModel } from './enterprise-model';
+import { buildMethodologyItems } from './methodology';
 import { coverAttributeRows, PENDING_REVIEW_COVER_NOTE } from './cover-rows';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
@@ -212,6 +213,7 @@ export function generateEnterpriseHtml(
       page-break-after: avoid;
     }
     p { margin: 0.5rem 0 0.75rem; }
+    .method-box { border: 1px solid var(--border, #cbd5e1); border-radius: 6px; padding: 0.25rem 1rem; background: #f8fafc; }
     p.draft-note { color: var(--muted); font-style: italic; font-size: 0.9rem; }
     tr.muted td { color: var(--muted); font-style: italic; }
     h2.verdict-title { color: var(--navy); font-size: 1.1rem; margin-top: 1.25rem; page-break-after: avoid; }
@@ -350,6 +352,9 @@ export function generateEnterpriseHtml(
     ${heading('layer-2', 'h1')}
     <p>This layer presents factual execution evidence only. Values are taken from automation artifacts without alteration.</p>
 
+    ${heading('methodology')}
+    <div class="method-box">${bulletsResolved(buildMethodologyItems(model))}</div>
+
     ${heading('project-info')}
     ${kv(model.projectInfo, 'project information rows were not populated')}
 
@@ -394,7 +399,7 @@ export function generateEnterpriseHtml(
 
     ${heading('playwright')}
     <p>Source: ${escapeHtml(model.playwright.sourceFile)}. Available: ${escapeHtml(model.playwright.available ? 'yes' : 'NOT_AVAILABLE')}. Origin: ${escapeHtml(model.playwright.originStatus)} (expected ${escapeHtml(model.playwright.configuredBaseUrl)}, actual ${escapeHtml(model.playwright.targetOrigin)}). ${escapeHtml(model.pipeline.evidenceIntegrityNote)}</p>
-    <p>${escapeHtml(model.playwright.engineCaveats.join(' '))}</p>
+    <p>See ${escapeHtml(registry.ref('methodology'))}.</p>
     ${heading('playwright-summary')}
     ${t(
       ['Metric', 'Value'],
@@ -409,7 +414,7 @@ export function generateEnterpriseHtml(
       'Playwright summary metrics were not populated'
     )}
     ${heading('playwright-browsers')}
-    <p>${escapeHtml(model.playwright.engineCaveats.join(' '))}</p>
+    <p>See ${escapeHtml(registry.ref('methodology'))}.</p>
     ${t(
       ['Browser', 'Status', 'Reason', 'Tests', 'Passed', 'Failed', 'Skipped', 'UI runs passed / run'],
       model.playwright.browsers.map((b) => [
@@ -688,7 +693,7 @@ export function generateEnterpriseHtml(
     )}
 
     ${heading('accessibility')}
-    <p>${escapeHtml(model.accessibility.disclaimer || 'Automated axe checks are not a WCAG conformance audit.')}</p>
+    <p>${escapeHtml(model.accessibility.disclaimer || 'Automated axe checks are not a WCAG conformance audit.')} See ${escapeHtml(registry.ref('methodology'))}.</p>
     <p>Scanned pages: ${escapeHtml(String(model.accessibility.pagesAnalyzed))} / unique pages: ${escapeHtml(String(model.accessibility.uniquePageCount))}. Source: ${escapeHtml(model.accessibility.source)}. Status: ${escapeHtml(model.accessibility.status)}.</p>
     ${t(
       ['Metric', 'Value'],
@@ -733,7 +738,7 @@ export function generateEnterpriseHtml(
     )}
 
     ${heading('security')}
-    <p>${escapeHtml(model.security.disclaimer || 'QA-level observation, not a pentest.')}</p>
+    <p>${escapeHtml(model.security.disclaimer || 'QA-level observation, not a pentest.')} See ${escapeHtml(registry.ref('methodology'))}.</p>
     <p>Source: ${escapeHtml(model.security.source)}. Status: ${escapeHtml(model.security.status)}.</p>
     ${t(
       ['Page', 'Control', 'Status', 'Observed value'],
@@ -788,7 +793,7 @@ export function generateEnterpriseHtml(
 
     ${heading('failure-analysis')}
     <p><strong>Classifications are evidence-based and are not defect tickets.</strong></p>
-    <p>${escapeHtml(model.failureAnalysis.disclaimer)}</p>
+    <p>See ${escapeHtml(registry.ref('methodology'))}.</p>
     <p>Status: ${escapeHtml(model.failureAnalysis.status)}. Source: ${escapeHtml(model.failureAnalysis.source)}.</p>
     ${t(
       ['Class', 'Count'],
@@ -808,7 +813,7 @@ export function generateEnterpriseHtml(
     )}
 
     ${heading('retest')}
-    <p>${escapeHtml(model.retest.disclaimer)}</p>
+    <p>See ${escapeHtml(registry.ref('methodology'))}.</p>
     <p>Status: ${escapeHtml(model.retest.status)}. ${escapeHtml(model.retest.reason)}</p>
     ${t(
       ['Test ID', 'Original status', 'Retest status', 'Run count', 'Stability verdict'],

@@ -18,6 +18,7 @@ import {
   convertInchesToTwip,
 } from 'docx';
 import type { EnterpriseReportModel } from './enterprise-model';
+import { buildMethodologyItems, METHODOLOGY_REFERENCE } from './methodology';
 import { coverAttributeRows, PENDING_REVIEW_COVER_NOTE } from './cover-rows';
 import { baselineCaptureRows, BASELINE_CAPTURE_NOTE } from './baseline-captures';
 import { NO_PRODUCT_DEFECTS_TEXT, TOP_DEFECT_HEADERS, topDefectRows, topDefectsFootnote } from './top-product-defects';
@@ -439,6 +440,8 @@ export async function generateEnterpriseDocx(
     p(
       'This layer presents factual execution evidence only. Values are taken from automation artifacts without alteration.'
     ),
+    h2('2.0 Methodology and limitations'),
+    ...buildMethodologyItems(model).map((item) => bullet(item)),
     h2('2.1 Project & Test Information'),
     kvTable(model.projectInfo)
   );
@@ -498,7 +501,7 @@ export async function generateEnterpriseDocx(
     h2('2.6 Playwright — UI / E2E Evidence'),
     p(`Source: ${model.playwright.sourceFile}. Available: ${model.playwright.available ? 'yes' : 'NOT_AVAILABLE'}. Origin: ${model.playwright.originStatus} (expected ${model.playwright.configuredBaseUrl}, actual ${model.playwright.targetOrigin}).`),
     p(model.pipeline.evidenceIntegrityNote),
-    p(model.playwright.engineCaveats.join(' ')),
+    p(METHODOLOGY_REFERENCE),
     h2('2.6.1 Execution Summary'),
     table(
       ['Metric', 'Value'],
@@ -513,7 +516,7 @@ export async function generateEnterpriseDocx(
       4500
     ),
     h2('2.6.2 Browser Summary'),
-    p(model.playwright.engineCaveats.join(' ')),
+    p(METHODOLOGY_REFERENCE),
     tbl(
       ['Browser', 'Status', 'Reason', 'Tests', 'Passed', 'Failed', 'Skipped', 'UI runs passed / run'],
       model.playwright.browsers.map((b) => [
@@ -826,7 +829,7 @@ export async function generateEnterpriseDocx(
 
   children.push(
     h('accessibility'),
-    p(model.accessibility.disclaimer || 'Automated axe checks are not a WCAG conformance audit.'),
+    p(`${model.accessibility.disclaimer || 'Automated axe checks are not a WCAG conformance audit.'} ${METHODOLOGY_REFERENCE}`),
     p(
       `Scanned pages: ${model.accessibility.pagesAnalyzed} / unique pages: ${model.accessibility.uniquePageCount}. Source: ${model.accessibility.source}. Status: ${model.accessibility.status}.`
     ),
@@ -846,7 +849,7 @@ export async function generateEnterpriseDocx(
       model.accessibility.missingReason || 'no per-violation axe rows were present'
     ),
     h('security'),
-    p(model.security.disclaimer || 'QA-level observation, not a pentest.'),
+    p(`${model.security.disclaimer || 'QA-level observation, not a pentest.'} ${METHODOLOGY_REFERENCE}`),
     tbl(
       ['Page', 'Control', 'Status', 'Observed value'],
       model.security.checklist.map((row) => [row.page, row.control, row.status, row.observed]),
@@ -900,7 +903,7 @@ export async function generateEnterpriseDocx(
       : []),
     h('failure-analysis'),
     p('Classifications are evidence-based and are not defect tickets.', { bold: true }),
-    p(model.failureAnalysis.disclaimer),
+    p(METHODOLOGY_REFERENCE),
     p(`Status: ${model.failureAnalysis.status}. Source: ${model.failureAnalysis.source}.`),
     tbl(
       ['Class', 'Count'],
@@ -927,7 +930,7 @@ export async function generateEnterpriseDocx(
       model.failureAnalysis.missingReason || 'no classified failures were present'
     ),
     h('retest'),
-    p(model.retest.disclaimer),
+    p(METHODOLOGY_REFERENCE),
     p(`Status: ${model.retest.status}. ${model.retest.reason}`),
     tbl(
       ['Test ID', 'Original status', 'Retest status', 'Run count', 'Stability verdict'],

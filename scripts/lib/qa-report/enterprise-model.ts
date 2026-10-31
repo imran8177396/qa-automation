@@ -91,6 +91,7 @@ import {
 import { compareSuiteOriginToBaseUrl, NOT_AVAILABLE, resolveConfiguredPlaywrightBaseUrl } from '../suite-origin';
 import { displayEnvironment, displayTargetUrl } from './target-display';
 import { resolveRevisionHistory } from './cover-rows';
+import { isEngineCaveatReason, METHODOLOGY_REFERENCE } from './methodology';
 import { buildVerdictBreakdown, type VerdictBreakdownRow } from './verdict-breakdown';
 import {
   assertDiscoveryPrecedesExecution,
@@ -1028,8 +1029,11 @@ export function buildEnterpriseReportModel(): EnterpriseReportModel {
           browser: row.browser,
           status: row.status,
           reason:
-            row.reason ||
-            (row.status === 'NOT_EXECUTED' ? NOT_AVAILABLE : PLAYWRIGHT_ENGINE_CAVEATS.join(' ')),
+            row.status === 'NOT_EXECUTED'
+              ? row.reason || NOT_AVAILABLE
+              : isEngineCaveatReason(row.reason)
+                ? METHODOLOGY_REFERENCE
+                : row.reason,
           total,
           passed: generatedCheckOriginInvalid && typeof passed === 'number' ? 0 : passed,
           failed: generatedCheckOriginInvalid && typeof failed === 'number' ? 0 : failed,

@@ -12,6 +12,8 @@ export interface ManifestSection {
   /** Parent id for dotted children (2.6.1 under playwright). */
   parentId?: string;
   title: string;
+  /** Numbered N.0 and not counted, so the sections that follow keep their numbers. */
+  zero?: boolean;
 }
 
 /**
@@ -23,6 +25,7 @@ export const SECTION_MANIFEST: readonly ManifestSection[] = [
   { id: 'kpi', layer: 1, parentId: 'layer-1', title: 'KPI Dashboard' },
 
   { id: 'layer-2', layer: 2, title: 'Test Evidence' },
+  { id: 'methodology', layer: 2, title: 'Methodology and limitations', zero: true },
   { id: 'project-info', layer: 2, title: 'Project & Test Information' },
   { id: 'in-scope', layer: 2, title: 'Test Scope — In Scope' },
   { id: 'out-of-scope', layer: 2, title: 'Test Scope — Out of Scope' },
@@ -96,7 +99,7 @@ function childIndex(sections: readonly ManifestSection[], parentId: string | und
   for (const section of sections) {
     if (section.layer !== layer) continue;
     if ((section.parentId ?? undefined) !== parentId) continue;
-    if (section.id.startsWith('layer-')) continue;
+    if (section.id.startsWith('layer-') || section.zero) continue;
     n += 1;
     map.set(section.id, n);
   }
@@ -120,7 +123,7 @@ export function numberSections(manifest: readonly ManifestSection[] = SECTION_MA
     for (const section of manifest) {
       if (section.layer !== layer || section.parentId) continue;
       if (section.id.startsWith('layer-')) continue;
-      const n = top.get(section.id);
+      const n = section.zero ? 0 : top.get(section.id);
       if (n == null) continue;
       const number = `${layer}.${n}`;
       byId.set(section.id, {
