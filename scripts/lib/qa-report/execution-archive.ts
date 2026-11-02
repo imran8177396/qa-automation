@@ -414,6 +414,25 @@ function copyFileIfExists(src: string, dest: string, copied: string[], label: st
   copied.push(label);
 }
 
+/**
+ * Copies the newest final report pack (Word, HTML, PDF from docs/output/qa-test-results/, found through latest.json)
+ * into <history folder>/report/. Copy only: the originals stay where they are and nothing is deleted.
+ */
+export function copyFinalReportPack(
+  folderPath: string,
+  copied: string[],
+  manifestPath: string = PATHS.docsQaTestResultsLatest,
+  root: string = PATHS.root
+): void {
+  const manifest = readJsonIfExists<{ docx?: string; html?: string; pdf?: string }>(manifestPath);
+  if (!manifest) return;
+  for (const relative of [manifest.docx, manifest.html, manifest.pdf]) {
+    if (!relative) continue;
+    const source = path.isAbsolute(relative) ? relative : path.join(root, relative);
+    copyFileIfExists(source, path.join(folderPath, 'report', path.basename(source)), copied, `report/${path.basename(source)}`);
+  }
+}
+
 function collectByExtension(root: string, extensions: Set<string>, destDir: string, copied: string[], label: string): void {
   if (!fs.existsSync(root)) return;
   let found = false;
@@ -517,6 +536,11 @@ export function archiveToHistory(input: {
   const allureReport = path.join(reportsRoot, 'allure', 'report');
   copyIfExists(allureResults, path.join(folderPath, 'allure', 'results'), copied, 'allure/results');
   copyIfExists(allureReport, path.join(folderPath, 'allure', 'report'), copied, 'allure/report');
+
+  // The final report pack lives under docs/, so it is archived only for the project's own reports/ root.
+  if (!input.reportsRoot || path.resolve(input.reportsRoot) === path.resolve(PATHS.reports.root)) {
+    copyFinalReportPack(folderPath, copied);
+  }
 
   const copyRuntimeEvidence = !input.reportsRoot || path.resolve(input.reportsRoot) === path.resolve(PATHS.reports.root);
   if (copyRuntimeEvidence) {
