@@ -5,6 +5,7 @@ import { logError, logStep, logSuccess, logWarn } from '../lib/logger';
 import { applyQaRuntimeEnv } from '../lib/runtime-env';
 import { formatStageTimeoutReason, timeoutMsForStageKey } from './stage-timeouts';
 import type { StageDefinition, StageResult } from './types';
+import { stageFailureReason } from './stage-failure-reason';
 import { resolveStageOutcome } from './stage-outcome';
 import { loadConfig } from '../lib/load-config';
 import { DEFAULT_SUSPEND_GAP_MS, formatSuspendedReason, startWatchdog, type WatchdogSnapshot } from './suspend-watch';
@@ -263,7 +264,7 @@ function finalizeStageResult(input: {
     finishedAt: completedAt,
     completedAt,
     durationMs,
-    reason: resolvedOutcome.reason ?? reason,
+    reason: resolvedOutcome.reason ?? (processFailed && !killed ? stageFailureReason({ key: stage.key, exitCode: outcome.exitCode }) : undefined) ?? reason,
     command,
     executedCount: resolvedOutcome.executedCount,
   };
