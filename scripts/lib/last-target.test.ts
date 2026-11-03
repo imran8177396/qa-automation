@@ -35,6 +35,13 @@ describe('parsePersistableWebsiteUrl', () => {
     assert.doesNotMatch(cleaned, /pass/);
   });
 
+  it('collapses repeated slashes in the path and leaves the query alone', () => {
+    assert.equal(parsePersistableWebsiteUrl('https://www.example.test//'), 'https://www.example.test/');
+    assert.equal(parsePersistableWebsiteUrl('https://example.test/a//b///c'), 'https://example.test/a/b/c');
+    assert.equal(parsePersistableWebsiteUrl('https://example.test//?next=//x'), 'https://example.test/?next=//x');
+    assert.equal(parsePersistableWebsiteUrl('https://user:pw@example.test//a'), 'https://example.test/a');
+  });
+
   it('ignores loopback unless explicitly allowed', () => {
     assert.equal(parsePersistableWebsiteUrl('http://127.0.0.1:4173/'), null);
     assert.equal(parsePersistableWebsiteUrl('http://localhost:4173/'), null);

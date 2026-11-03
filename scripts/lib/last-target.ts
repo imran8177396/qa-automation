@@ -55,6 +55,12 @@ export function parsePersistableWebsiteUrl(
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
   if (!options?.allowLoopback && isLoopbackHost(parsed.hostname)) return null;
+  // A pasted "https://host//" is the same page as "https://host/"; keep one slash so reports and joins stay clean.
+  const collapsedPath = parsed.pathname.replaceAll(/\/{2,}/g, '/');
+  if (collapsedPath !== parsed.pathname) {
+    parsed.pathname = collapsedPath;
+    return stripUrlUserinfo(parsed);
+  }
   return stripUrlUserinfo(parsed, trimmed);
 }
 
