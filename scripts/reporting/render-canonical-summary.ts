@@ -6,6 +6,7 @@ import type { FailureAnalysisSummary } from '../failures/types';
 import type { EnterpriseReportModel } from '../lib/qa-report/enterprise-model';
 import { NO_PRODUCT_DEFECTS_TEXT, topDefectRows, topDefectsFootnote } from '../lib/qa-report/top-product-defects';
 import { reportQualityWarnings } from '../lib/qa-report/quality-checks';
+import { formatStageDuration, stageTableHeading } from '../lib/qa-report/stage-table-format';
 import type { FinalVerdict } from './verdict';
 import type { ProfessionalReportPaths } from './write-enterprise-report';
 
@@ -13,15 +14,7 @@ function toPosix(target: string): string {
   return path.relative(PATHS.root, target).replace(/\\/g, '/');
 }
 
-function formatDuration(ms: number | undefined): string {
-  if (ms == null || !Number.isFinite(ms) || ms < 0) return 'NOT_AVAILABLE';
-  if (ms < 1000) return `${ms}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = seconds / 60;
-  if (minutes < 60) return `${minutes.toFixed(1)}m`;
-  return `${(minutes / 60).toFixed(2)}h`;
-}
+const formatDuration = formatStageDuration;
 
 function classifyDefectFamily(classification: string): string {
   switch (classification) {
@@ -132,7 +125,7 @@ export function renderCanonicalFinalReportMd(input: {
         ]
       : [NO_PRODUCT_DEFECTS_TEXT]),
     '',
-    '## All 20 pipeline stages',
+    `## ${stageTableHeading(pipeline.stages.length)}`,
     '',
     '| # | Stage | Status | Exit | Duration | Reason |',
     '| --- | --- | --- | --- | --- | --- |',
