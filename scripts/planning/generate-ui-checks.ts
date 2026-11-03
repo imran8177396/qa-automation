@@ -4,6 +4,7 @@ import {
   generationInventoryToPageMapAndUi,
   isGenerationInventory,
   type GenerationInventory,
+  type LocatorLookup,
 } from '../discovery/generation-contract';
 import type { PageMap } from '../discovery/page-map';
 import type { UiInventory } from '../discovery/ui-scan';
@@ -60,8 +61,9 @@ export function generateUiChecks(
 export function generateFromInventory(
   inventory: GenerationInventory,
   safety: SafetyConfigResolved = resolveSafetyConfig(),
-  options?: ScenarioInventoryOptions
+  options?: ScenarioInventoryOptions,
+  locators?: LocatorLookup
 ): PlannedCheck[] {
-  const { pageMap, ui } = generationInventoryToPageMapAndUi(inventory);
+  const { pageMap, ui } = generationInventoryToPageMapAndUi(inventory, locators);
   return buildScenarioInventory(pageMap, ui, safety, options);
 }

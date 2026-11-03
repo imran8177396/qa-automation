@@ -40,6 +40,14 @@ const APPLICATION_TEXT =
 
 const MISSING_BASELINE_TEXT = /a snapshot doesn't exist at/i;
 
+/**
+ * Errors thrown by the generated spec itself when a planned check lacks what it needs: "INV-9726-FORM-001-form-fields
+ * missing locator". "missing accessible name" is deliberately not matched here: an earlier decision (owner.test.ts)
+ * treats that exact spec error as a confirmed APPLICATION finding, and the planner guard now stops it at planning time.
+ */
+const PLANNING_GAP_TEXT =
+  /\b[A-Z]{2,}-\d+[\w-]* missing (?:locator|fill value|href)\b|marked PLANNED without an executable/;
+
 const AUTOMATION_TEXT =
   /locator\.|getbyrole|getbylabel|getbytext|getbyplaceholder|getbytestid|waiting for (locator|selector|element)|element\(s\) not found|strict mode violation|resolved to \d+ elements/i;
 
@@ -116,6 +124,16 @@ export function classifyOwner(
       ownerRuleFired: 'ERROR_TEXT_MISSING_BASELINE',
       ownerRationale:
         'The visual baseline image does not exist, so the comparison could not run. Not a product failure.',
+      confidence: 'high',
+    };
+  }
+
+  if (PLANNING_GAP_TEXT.test(text)) {
+    return {
+      ownerClassification: 'AUTOMATION',
+      ownerRuleFired: 'ERROR_TEXT_PLANNING_GAP',
+      ownerRationale:
+        'The generated check was planned without a locator or procedure, so it could not run. A tooling gap, not a product failure.',
       confidence: 'high',
     };
   }

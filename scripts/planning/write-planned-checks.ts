@@ -3,7 +3,9 @@ import { readJsonIfExists, writeJson } from '../discovery/write-json';
 import {
   isGenerationInventory,
   type GenerationInventory,
+  type LocatorLookup,
 } from '../discovery/generation-contract';
+import { downgradeUnrunnableChecks } from './runnable-guard';
 import type { PageMap } from '../discovery/page-map';
 import type { UiInventory } from '../discovery/ui-scan';
 import { loadConfig } from '../lib/load-config';
@@ -12,6 +14,22 @@ import { logError, logStep, logSuccess } from '../lib/logger';
 import { writeExplorationFromDisk } from '../exploration/write-scenarios';
 import { generateFromInventory, generateUiChecks } from './generate-ui-checks';
 import type { PlannedCheck } from './types';
+
+/**
+ * Locators the discovery crawl recorded, by elementId. NOT used by default: supplying them turns about 4,400 checks
+ * from REQUIRES_CONFIGURATION into runnable ones (roughly 13,000 browser executions on a 20-page site), which is a
+ * run-time and scope decision. Pass the result as the `locators` argument of generateFromInventory to opt in.
+ */
+export function loadLocatorsFromUiInventory(): LocatorLookup {
+  const ui = readJsonIfExists<UiInventory>(PATHS.uiInventoryFile);
+  const map = new Map<string, { locator: string; locatorCandidates: string[] }>();
+  for (const element of ui?.elements ?? []) {
+    if (typeof element.locator === 'string' && element.locator.trim()) {
+      map.set(element.elementId, { locator: element.locator, locatorCandidates: element.locatorCandidates ?? [] });
+    }
+  }
+  return map;
+}
 
 /**
  * Public write entry for the discovery-driven UI / scenario inventory.
@@ -38,9 +56,14 @@ export function writePlannedUiChecks(
   uiOrSafety: UiInventory | SafetyConfigResolved,
   safety?: SafetyConfigResolved
 ): PlannedCheck[] {
-  const checks = isGenerationInventory(pageMapOrInventory)
+  const generated = isGenerationInventory(pageMapOrInventory)
     ? generateFromInventory(pageMapOrInventory, uiOrSafety as SafetyConfigResolved)
     : generateUiChecks(pageMapOrInventory, uiOrSafety as UiInventory, safety as SafetyConfigResolved);
+  // A check the generated spec cannot execute is recorded NOT_TESTED here, never left PLANNED to fail at run time.
+  const { checks, downgraded } = downgradeUnrunnableChecks(generated);
+  if (downgraded > 0) {
+    logStep(`${downgraded} planned check(s) had no locator or procedure and were recorded NOT_TESTED (not failures).`);
+  }
   writeJson(PATHS.plannedChecksFile, checks);
   writeJson(PATHS.uiChecksFile, checks);
   return checks;

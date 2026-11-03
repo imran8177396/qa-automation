@@ -218,7 +218,13 @@ function inputTypeHint(kind: string): string | null {
  * Adapt the generation contract into the pageMap + ui inputs generateUiChecks already takes.
  * Does not fetch URLs, crawl, or invent min/max/options/required.
  */
-export function generationInventoryToPageMapAndUi(inventory: GenerationInventory): {
+/** Real locators from the discovery UI inventory, keyed by elementId. The generation contract itself carries none. */
+export type LocatorLookup = ReadonlyMap<string, { locator: string; locatorCandidates: string[] }>;
+
+export function generationInventoryToPageMapAndUi(
+  inventory: GenerationInventory,
+  locators?: LocatorLookup
+): {
   pageMap: PageMap;
   ui: UiInventory;
 } {
@@ -256,8 +262,8 @@ export function generationInventoryToPageMapAndUi(inventory: GenerationInventory
         elementType,
         elementKind: kind,
         type: kind,
-        locator: null,
-        locatorCandidates: [],
+        locator: locators?.get(el.elementId)?.locator ?? null,
+        locatorCandidates: locators?.get(el.elementId)?.locatorCandidates ?? [],
         accessibleName: name,
         label: name,
         visible: true,
