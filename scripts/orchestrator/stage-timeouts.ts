@@ -31,7 +31,8 @@ export const STAGE_TIMEOUT_MS: Readonly<Record<string, number>> = {
   inventory: 15 * MINUTE,
   intelligence: 10 * MINUTE,
   'coverage-planning': 30 * MINUTE,
-  e2e: 90 * MINUTE,
+  // The enriched generated-check set (locators supplied from discovery) is about 13,000 browser executions.
+  e2e: 300 * MINUTE,
   visual: 75 * MINUTE,
   responsive: 90 * MINUTE,
   'cross-browser': 75 * MINUTE,

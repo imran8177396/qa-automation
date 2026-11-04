@@ -16,9 +16,9 @@ import { generateFromInventory, generateUiChecks } from './generate-ui-checks';
 import type { PlannedCheck } from './types';
 
 /**
- * Locators the discovery crawl recorded, by elementId. NOT used by default: supplying them turns about 4,400 checks
- * from REQUIRES_CONFIGURATION into runnable ones (roughly 13,000 browser executions on a 20-page site), which is a
- * run-time and scope decision. Pass the result as the `locators` argument of generateFromInventory to opt in.
+ * Locators the discovery crawl recorded, by elementId. The generation contract carries none, so without them every
+ * element check stays REQUIRES_CONFIGURATION. With them, about 4,400 checks become runnable (roughly 13,000 browser
+ * executions across three browsers on a 20-page site), so the e2e stage timeout in qa.config.json is raised to match.
  */
 export function loadLocatorsFromUiInventory(): LocatorLookup {
   const ui = readJsonIfExists<UiInventory>(PATHS.uiInventoryFile);
@@ -57,7 +57,7 @@ export function writePlannedUiChecks(
   safety?: SafetyConfigResolved
 ): PlannedCheck[] {
   const generated = isGenerationInventory(pageMapOrInventory)
-    ? generateFromInventory(pageMapOrInventory, uiOrSafety as SafetyConfigResolved)
+    ? generateFromInventory(pageMapOrInventory, uiOrSafety as SafetyConfigResolved, undefined, loadLocatorsFromUiInventory())
     : generateUiChecks(pageMapOrInventory, uiOrSafety as UiInventory, safety as SafetyConfigResolved);
   // A check the generated spec cannot execute is recorded NOT_TESTED here, never left PLANNED to fail at run time.
   const { checks, downgraded } = downgradeUnrunnableChecks(generated);
