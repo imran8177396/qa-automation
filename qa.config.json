@@ -14,7 +14,7 @@
   },
   "targetPolicy": {
     "profile": "product",
-    "allowedHosts": [],
+    "allowedHosts": ["cyberify.co", "www.cyberify.co"],
     "permittedProtocols": ["https", "http"],
     "permittedTestCategories": [
       "functional",

@@ -48,6 +48,10 @@ const MISSING_BASELINE_TEXT = /a snapshot doesn't exist at/i;
 const PLANNING_GAP_TEXT =
   /\b[A-Z]{2,}-\d+[\w-]* missing (?:locator|fill value|href)\b|marked PLANNED without an executable/;
 
+/** The target policy refused to navigate: a configuration problem (allowedHosts), never a timeout or a product defect. */
+const TARGET_POLICY_TEXT =
+  /TargetPolicyError|outside project default allowed hosts|is not in the target policy allowed hosts/;
+
 const AUTOMATION_TEXT =
   /locator\.|getbyrole|getbylabel|getbytext|getbyplaceholder|getbytestid|waiting for (locator|selector|element)|element\(s\) not found|strict mode violation|resolved to \d+ elements/i;
 
@@ -124,6 +128,16 @@ export function classifyOwner(
       ownerRuleFired: 'ERROR_TEXT_MISSING_BASELINE',
       ownerRationale:
         'The visual baseline image does not exist, so the comparison could not run. Not a product failure.',
+      confidence: 'high',
+    };
+  }
+
+  if (TARGET_POLICY_TEXT.test(text)) {
+    return {
+      ownerClassification: 'CONFIGURATION',
+      ownerRuleFired: 'ERROR_TEXT_TARGET_POLICY',
+      ownerRationale:
+        'The target policy blocked navigation to a host that is not in allowedHosts (qa.config.json targetPolicy). The page was never tested; not a timeout and not a product failure.',
       confidence: 'high',
     };
   }
