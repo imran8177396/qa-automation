@@ -6,6 +6,7 @@ import {
   type LocatorLookup,
 } from '../discovery/generation-contract';
 import { downgradeUnrunnableChecks } from './runnable-guard';
+import { buildElementSignatures, dedupeSharedElementChecks } from './shared-element-dedupe';
 import type { PageMap } from '../discovery/page-map';
 import type { UiInventory } from '../discovery/ui-scan';
 import { loadConfig } from '../lib/load-config';
@@ -17,9 +18,9 @@ import type { PlannedCheck } from './types';
 
 /**
  * Locators the discovery crawl recorded, by elementId. The generation contract carries none, so without them every
- * element check stays REQUIRES_CONFIGURATION. NOT passed by default: supplying them makes about 4,400 checks runnable
- * (roughly 13,000 browser executions), which exceeded a 300-minute e2e stage and lost every result. Pass the result as
- * the `locators` argument of generateFromInventory once shared elements are de-duplicated.
+ * element check stays REQUIRES_CONFIGURATION. Supplying them alone makes about 4,400 checks runnable (roughly 13,000
+ * browser executions), which exceeded a 300-minute e2e stage and lost every result; writePlannedUiChecks therefore
+ * also de-duplicates repeated shared elements (about 540 checks remain).
  */
 export function loadLocatorsFromUiInventory(): LocatorLookup {
   const ui = readJsonIfExists<UiInventory>(PATHS.uiInventoryFile);
@@ -57,13 +58,21 @@ export function writePlannedUiChecks(
   uiOrSafety: UiInventory | SafetyConfigResolved,
   safety?: SafetyConfigResolved
 ): PlannedCheck[] {
-  const generated = isGenerationInventory(pageMapOrInventory)
-    ? generateFromInventory(pageMapOrInventory, uiOrSafety as SafetyConfigResolved)
+  const fromInventory = isGenerationInventory(pageMapOrInventory);
+  const generated = fromInventory
+    ? generateFromInventory(pageMapOrInventory, uiOrSafety as SafetyConfigResolved, undefined, loadLocatorsFromUiInventory())
     : generateUiChecks(pageMapOrInventory, uiOrSafety as UiInventory, safety as SafetyConfigResolved);
   // A check the generated spec cannot execute is recorded NOT_TESTED here, never left PLANNED to fail at run time.
-  const { checks, downgraded } = downgradeUnrunnableChecks(generated);
-  if (downgraded > 0) {
-    logStep(`${downgraded} planned check(s) had no locator or procedure and were recorded NOT_TESTED (not failures).`);
+  const guarded = downgradeUnrunnableChecks(generated);
+  if (guarded.downgraded > 0) {
+    logStep(`${guarded.downgraded} planned check(s) had no locator or procedure and were recorded NOT_TESTED (not failures).`);
+  }
+  // Header / footer / navigation controls repeat on every page: each distinct control is checked once.
+  const { checks, deduped } = fromInventory
+    ? dedupeSharedElementChecks(guarded.checks, buildElementSignatures(readJsonIfExists<UiInventory>(PATHS.uiInventoryFile)?.elements ?? []))
+    : { checks: guarded.checks, deduped: 0 };
+  if (deduped > 0) {
+    logStep(`${deduped} repeated shared-element check(s) were recorded NOT_TESTED; each control is checked once (not failures).`);
   }
   writeJson(PATHS.plannedChecksFile, checks);
   writeJson(PATHS.uiChecksFile, checks);

@@ -4,9 +4,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { STAGE_TIMEOUT_MS } from '../orchestrator/stage-timeouts';
 
-test('the inventory planning path does not enable locator enrichment without de-duplication', () => {
-  const source = fs.readFileSync(path.join(__dirname, 'write-planned-checks.ts'), 'utf8');
-  assert.doesNotMatch(source, /generateFromInventory\([^)]*loadLocatorsFromUiInventory\(\)\)/);
+const source = fs.readFileSync(path.join(__dirname, 'write-planned-checks.ts'), 'utf8');
+
+test('the inventory planning path supplies the discovery locators and de-duplicates shared elements together', () => {
+  assert.match(source, /generateFromInventory\([^)]*loadLocatorsFromUiInventory\(\)\)/);
+  assert.match(source, /dedupeSharedElementChecks\(/);
 });
 
 test('the e2e stage ceiling is bounded so a runaway suite cannot hold the pipeline for hours', () => {
