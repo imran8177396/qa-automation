@@ -69,6 +69,11 @@ export function playwrightSuiteResultsPath(suiteName: PlaywrightSuiteName): stri
   return path.join(playwrightSuiteDir(suiteName), 'results.json');
 }
 
+/** Written while the suite runs, so a stage killed on its time limit can keep what finished. */
+export function playwrightSuitePartialResultsPath(suiteName: PlaywrightSuiteName): string {
+  return path.join(playwrightSuiteDir(suiteName), 'results.partial.json');
+}
+
 export function playwrightSuiteSummaryPath(suiteName: PlaywrightSuiteName): string {
   return path.join(playwrightSuiteDir(suiteName), 'summary.json');
 }
@@ -138,6 +143,14 @@ export function playwrightJsonReporterConfig(suiteName: PlaywrightSuiteName): {
   assertUniquePlaywrightSuitePaths();
   return {
     outputFile: path.relative(ROOT, playwrightSuiteResultsPath(suiteName)).replace(/\\/g, '/'),
+  };
+}
+
+export function playwrightPartialReporterConfig(suiteName: PlaywrightSuiteName): {
+  outputFile: string;
+} {
+  return {
+    outputFile: path.relative(ROOT, playwrightSuitePartialResultsPath(suiteName)).replace(/\\/g, '/'),
   };
 }
 

@@ -5,6 +5,7 @@ import { logError, logStep, logSuccess, logWarn } from '../lib/logger';
 import { applyQaRuntimeEnv } from '../lib/runtime-env';
 import { formatStageTimeoutReason, timeoutMsForStageKey } from './stage-timeouts';
 import type { StageDefinition, StageResult } from './types';
+import { describeSalvage, salvageStagePartialResults } from './salvage-partial-results';
 import { stageFailureReason } from './stage-failure-reason';
 import { resolveStageOutcome } from './stage-outcome';
 import { loadConfig } from '../lib/load-config';
@@ -177,8 +178,11 @@ function finalizeStageResult(input: {
 
   if (outcome.timedOut) {
     const timeoutMs = outcome.timeoutMs ?? resolveTimeoutMs(stage);
+    // Keep whatever finished before the limit; the stage is still recorded NOT_RUN, never a PASS.
+    const salvaged = salvageStagePartialResults(stage.key, startedAt.getTime());
     const reason =
       formatStageTimeoutReason(stage.key, timeoutMs) +
+      describeSalvage(salvaged) +
       (outcome.watchdog?.suspended ? ` The machine was also suspended for about ${Math.round(outcome.watchdog.suspendedMs / 60_000)} minute(s); that time was not counted toward the limit.` : '');
     logError(`${stage.name} NOT_RUN — ${reason}`);
     const timedOutResult: StageResult = {

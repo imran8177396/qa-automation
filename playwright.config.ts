@@ -7,6 +7,7 @@ import {
   playwrightAllureReporterConfig,
   playwrightHtmlReporterConfig,
   playwrightJsonReporterConfig,
+  playwrightPartialReporterConfig,
   playwrightSuiteOutputDir,
   resolvePlaywrightSuiteNameFromEnv,
 } from './scripts/lib/playwright-suites';
@@ -143,6 +144,7 @@ export default defineConfig({
     ['list'],
     ['html', playwrightHtmlReporterConfig(suiteName)],
     ['json', playwrightJsonReporterConfig(suiteName)],
+    ['./scripts/reporters/partial-results-reporter.ts', playwrightPartialReporterConfig(suiteName)],
     ['allure-playwright', playwrightAllureReporterConfig(suiteName)],
   ],
   use: {
