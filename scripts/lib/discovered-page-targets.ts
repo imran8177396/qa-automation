@@ -2,7 +2,7 @@ import { PATHS } from './paths';
 import { readJsonIfExists } from '../discovery/write-json';
 import type { PageMap } from '../discovery/page-map';
 import type { UiInventory } from '../discovery/ui-scan';
-import { originOf } from './suite-origin';
+import { originOf, sameSiteOrigin } from './suite-origin';
 import type { ResolvedUiTarget } from './ui-target';
 
 export interface UiPageTarget {
@@ -55,7 +55,8 @@ export function resolveDiscoveredPageTargets(input: {
 }): ResolvedPageTargets {
   const pageMap = input.pageMap !== undefined ? input.pageMap : readJsonIfExists<PageMap>(PATHS.pageMapFile);
   const seedOrigin = pageMap ? originOf(pageMap.seedUrl) : '';
-  const sameOrigin = Boolean(pageMap && seedOrigin !== 'NOT_AVAILABLE' && seedOrigin === input.target.origin);
+  // www and the apex host are one site: a crawl of www.example.com is the page set for a run targeting example.com.
+  const sameOrigin = Boolean(pageMap && seedOrigin !== 'NOT_AVAILABLE' && sameSiteOrigin(seedOrigin, input.target.origin));
 
   if (pageMap && sameOrigin) {
     const okPages = pageMap.pages.filter((page) => page.ok && !page.error && page.access !== 'gated');

@@ -26,6 +26,21 @@ export function originOf(url: string): string {
 }
 
 /**
+ * True when two URLs are the same site: same scheme and port, and the same host once a leading `www.` is ignored
+ * (cyberify.co and www.cyberify.co). Any other host difference, such as app.cyberify.co, is a different site.
+ */
+export function sameSiteOrigin(a: string, b: string): boolean {
+  try {
+    const first = new URL(a);
+    const second = new URL(b);
+    const bare = (host: string) => host.toLowerCase().replace(/^www\./, '');
+    return first.protocol === second.protocol && first.port === second.port && bare(first.hostname) === bare(second.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Compare a suite's recorded target origin to the resolved Playwright origin.
  * Report-generator agent: use this to mark Layer evidence INVALID on mismatch.
  * Does not implement Layer 1 / Layer 4 blocking notes.
