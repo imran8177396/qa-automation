@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { FullConfig, TestCase, TestResult } from '@playwright/test/reporter';
 import { PATHS } from '../lib/paths';
 import { collectExecutedEngineStats, loadPlaywrightJsonReport, parseFailedExecutions } from '../lib/playwright-results';
-import { PLAYWRIGHT_SUITE_OUTPUT_PATHS } from '../lib/playwright-suites';
+import { PLAYWRIGHT_SUITE_OUTPUT_PATHS, playwrightPartialReporterConfig, playwrightSuitePartialResultsPath } from '../lib/playwright-suites';
 import { promotePartialResults } from '../orchestrator/salvage-partial-results';
 import { readStageExecutedCounts } from '../orchestrator/stage-outcome';
 import PartialResultsReporter, { buildPartialReport } from './partial-results-reporter';
@@ -150,6 +150,20 @@ test('nothing is promoted when the final results already exist, the partial file
     fs.rmSync(resultsPath);
     writeAt(partialPath, JSON.stringify({ stats: { expected: 0, unexpected: 0 } }), Date.now() - 1_000);
     assert.equal(promotePartialResults({ partialPath, resultsPath, startedAtMs: started }), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the configured partial file lands in the suite folder even when rootDir is the test directory', () => {
+  const dir = tmp();
+  try {
+    for (const suite of ['e2e', 'generated-check'] as const) {
+      const configured = playwrightPartialReporterConfig(suite).outputFile;
+      const reporter = new PartialResultsReporter({ outputFile: configured });
+      reporter.onBegin({ rootDir: path.join(dir, 'tests', 'e2e'), projects: [] } as unknown as FullConfig);
+      assert.equal(path.resolve((reporter as unknown as { outputFile: string }).outputFile), path.resolve(playwrightSuitePartialResultsPath(suite)));
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

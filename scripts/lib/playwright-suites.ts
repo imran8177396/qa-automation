@@ -150,7 +150,8 @@ export function playwrightPartialReporterConfig(suiteName: PlaywrightSuiteName):
   outputFile: string;
 } {
   return {
-    outputFile: path.relative(ROOT, playwrightSuitePartialResultsPath(suiteName)).replace(/\\/g, '/'),
+    // Absolute: Playwright's config.rootDir is the test directory (tests/e2e), so a relative path would land under it.
+    outputFile: playwrightSuitePartialResultsPath(suiteName),
   };
 }
 
