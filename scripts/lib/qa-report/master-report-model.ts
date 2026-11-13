@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { readJsonIfExists } from '../../discovery/write-json';
+import { stageKeptPartialResults } from '../../orchestrator/stage-timeouts';
 import type { DiscoveryResult } from '../../discovery/types';
 import type { InventoryResult } from '../../inventory/types';
 import type { CoverageRecord, CoverageReport, CoverageSummary } from '../../coverage/types';
@@ -307,7 +308,8 @@ function section(
 function notRunStageLine(stage: StageLike): string {
   const name = asText(stage.name, asText(stage.key, 'Stage'));
   const reason = asText(stage.reason, 'the stage was stopped by the environment');
-  return `${name} produced no results: ${reason}. This is an environment issue (NOT_RUN), not a product failure.`;
+  const verb = stageKeptPartialResults(reason) ? 'finished only part of its checks' : 'produced no results';
+  return `${name} ${verb}: ${reason}. This is an environment issue (NOT_RUN), not a product failure.`;
 }
 
 function ifNotRun(stage: StageLike | undefined): StageLike | undefined {

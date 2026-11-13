@@ -2,6 +2,7 @@ import path from 'path';
 import { readJsonIfExists } from '../discovery/write-json';
 import { PATHS } from '../lib/paths';
 import { qualifiesForPassWithFindings, type FindingStats } from '../lib/pass-with-findings';
+import { stageKeptPartialResults } from './stage-timeouts';
 import type { StageResult } from './types';
 
 export const SUITE_ROLLUP_LABELS = [
@@ -90,7 +91,8 @@ const NOT_RUN_DETAIL = 'ENV_ISSUE — stage stopped before producing results; no
 
 function notRunDetail(status: SuiteRollupStatus, stage?: StageResult): string | undefined {
   if (status !== 'NOT_RUN') return undefined;
-  return `${stage?.name ?? 'stage'} produced no results — ${stage?.reason ?? NOT_RUN_DETAIL}`;
+  const verb = stageKeptPartialResults(stage?.reason) ? 'finished only part of its checks' : 'produced no results';
+  return `${stage?.name ?? 'stage'} ${verb} — ${stage?.reason ?? NOT_RUN_DETAIL}`;
 }
 
 /**

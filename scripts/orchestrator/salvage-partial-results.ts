@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { PARTIAL_RESULTS_MARKER } from './stage-timeouts';
 import { playwrightSuitePartialResultsPath, playwrightSuiteResultsPath, type PlaywrightSuiteName } from '../lib/playwright-suites';
 
 /** Stages whose Playwright suites write a partial results file while they run. */
@@ -64,5 +65,5 @@ export function salvageStagePartialResults(stageKey: string, startedAtMs: number
 export function describeSalvage(salvaged: readonly SalvagedSuite[]): string {
   if (salvaged.length === 0) return '';
   const parts = salvaged.map((row) => `${row.tests} finished test(s) in ${row.suite}`).join(', ');
-  return ` Partial results were kept (${parts}); results.json is marked partial and the remaining tests did not run.`;
+  return ` ${PARTIAL_RESULTS_MARKER} (${parts}); results.json is marked partial and the remaining tests did not run.`;
 }

@@ -85,7 +85,15 @@ export function timeoutMsForStageKey(key: string, env: NodeJS.ProcessEnv = proce
   return DEFAULT_STAGE_TIMEOUT_MS;
 }
 
-export function formatStageTimeoutReason(key: string, timeoutMs: number): string {
+/** Present in a stage reason when results that finished before a timeout were kept. */
+export const PARTIAL_RESULTS_MARKER = 'Partial results were kept';
+
+export function stageKeptPartialResults(reason: string | undefined | null): boolean {
+  return typeof reason === 'string' && reason.includes(PARTIAL_RESULTS_MARKER);
+}
+
+export function formatStageTimeoutReason(key: string, timeoutMs: number, partialKept = false): string {
   const minutes = Math.round(timeoutMs / MINUTE);
-  return `ENV_ISSUE — stage timed out after ${minutes} minute(s) (${timeoutMs}ms); its process tree was stopped and no results were produced. Recorded NOT_RUN, not a product FAIL.`;
+  const outcome = partialKept ? 'its process tree was stopped before it finished' : 'its process tree was stopped and no results were produced';
+  return `ENV_ISSUE — stage timed out after ${minutes} minute(s) (${timeoutMs}ms); ${outcome}. Recorded NOT_RUN, not a product FAIL.`;
 }

@@ -181,7 +181,7 @@ function finalizeStageResult(input: {
     // Keep whatever finished before the limit; the stage is still recorded NOT_RUN, never a PASS.
     const salvaged = salvageStagePartialResults(stage.key, startedAt.getTime());
     const reason =
-      formatStageTimeoutReason(stage.key, timeoutMs) +
+      formatStageTimeoutReason(stage.key, timeoutMs, salvaged.length > 0) +
       describeSalvage(salvaged) +
       (outcome.watchdog?.suspended ? ` The machine was also suspended for about ${Math.round(outcome.watchdog.suspendedMs / 60_000)} minute(s); that time was not counted toward the limit.` : '');
     logError(`${stage.name} NOT_RUN — ${reason}`);
