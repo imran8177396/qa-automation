@@ -12,5 +12,5 @@ test('the inventory planning path supplies the discovery locators and de-duplica
 });
 
 test('the e2e stage ceiling is bounded so a runaway suite cannot hold the pipeline for hours', () => {
-  assert.equal(STAGE_TIMEOUT_MS.e2e, 120 * 60_000);
+  assert.equal(STAGE_TIMEOUT_MS.e2e, 180 * 60_000);
 });
