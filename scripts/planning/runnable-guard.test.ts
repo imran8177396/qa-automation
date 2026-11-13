@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generationInventoryToPageMapAndUi, type GenerationInventory, type LocatorLookup } from '../discovery/generation-contract';
+import { elementLocatorKey, generationInventoryToPageMapAndUi, type GenerationInventory, type LocatorLookup } from '../discovery/generation-contract';
 import { classifyOwner } from '../failures/owner';
 import type { FailureEvidence } from '../failures/types';
 import { downgradeUnrunnableChecks, unrunnableReason } from './runnable-guard';
@@ -50,7 +50,7 @@ const inventory: GenerationInventory = {
 } as unknown as GenerationInventory;
 
 test('generated elements get the real locator from the UI inventory, and none when the crawl had none', () => {
-  const locators: LocatorLookup = new Map([['ELEMENT-001', { locator: '#email', locatorCandidates: ['#email'] }]]);
+  const locators: LocatorLookup = new Map([[elementLocatorKey('SCREEN-001', 'ELEMENT-001'), { locator: '#email', locatorCandidates: ['#email'] }]]);
   const { ui } = generationInventoryToPageMapAndUi(inventory, locators);
   assert.equal(ui.elements.find((e) => e.elementId === 'ELEMENT-001')?.locator, '#email');
   assert.equal(ui.elements.find((e) => e.elementId === 'ELEMENT-002')?.locator, null);
@@ -69,4 +69,21 @@ test('a generated-spec "missing locator" error is AUTOMATION; a real page proble
   assert.equal(fill.ownerClassification, 'AUTOMATION');
   const product = classifyOwner(evidence('Error: link-12 missing accessible name on the page'), 'ASSERTION_FAILURE');
   assert.notEqual(product.ownerRuleFired, 'ERROR_TEXT_PLANNING_GAP');
+});
+
+test('element ids restart on every screen: each screen gets its own locator, never another screen\'s', () => {
+  const two = {
+    version: '1',
+    screens: [
+      { screenId: 'SCREEN-001', url: 'https://x/', elements: [{ elementId: 'ELEMENT-001', type: 'link', screenId: 'SCREEN-001', label: 'Home link', category: 'link' }] },
+      { screenId: 'SCREEN-002', url: 'https://x/a', elements: [{ elementId: 'ELEMENT-001', type: 'link', screenId: 'SCREEN-002', label: 'About link', category: 'link' }] },
+    ],
+  } as unknown as GenerationInventory;
+  const locators: LocatorLookup = new Map([
+    [elementLocatorKey('SCREEN-001', 'ELEMENT-001'), { locator: 'a#home', locatorCandidates: [] }],
+    [elementLocatorKey('SCREEN-002', 'ELEMENT-001'), { locator: 'a#about', locatorCandidates: [] }],
+  ]);
+  const byPage = new Map(generationInventoryToPageMapAndUi(two, locators).ui.elements.map((e) => [e.page, e.locator]));
+  assert.equal(byPage.get('https://x/'), 'a#home');
+  assert.equal(byPage.get('https://x/a'), 'a#about');
 });

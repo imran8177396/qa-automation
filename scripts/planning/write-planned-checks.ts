@@ -4,6 +4,7 @@ import {
   isGenerationInventory,
   type GenerationInventory,
   type LocatorLookup,
+  elementLocatorKey,
 } from '../discovery/generation-contract';
 import { downgradeUnrunnableChecks } from './runnable-guard';
 import { buildElementSignatures, dedupeSharedElementChecks } from './shared-element-dedupe';
@@ -27,7 +28,7 @@ export function loadLocatorsFromUiInventory(): LocatorLookup {
   const map = new Map<string, { locator: string; locatorCandidates: string[] }>();
   for (const element of ui?.elements ?? []) {
     if (typeof element.locator === 'string' && element.locator.trim()) {
-      map.set(element.elementId, { locator: element.locator, locatorCandidates: element.locatorCandidates ?? [] });
+      map.set(elementLocatorKey(element.screenId, element.elementId), { locator: element.locator, locatorCandidates: element.locatorCandidates ?? [] });
     }
   }
   return map;

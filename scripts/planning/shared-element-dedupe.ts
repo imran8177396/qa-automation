@@ -1,7 +1,8 @@
 import type { UiElementRecord } from '../discovery/ui-scan';
+import { elementLocatorKey } from '../discovery/generation-contract';
 import type { PlannedCheck } from './types';
 
-/** elementId -> signature of the control itself, independent of the page it was found on. */
+/** screen + elementId -> signature of the control itself, independent of the page it was found on. */
 export type ElementSignatures = ReadonlyMap<string, string>;
 
 /**
@@ -27,7 +28,7 @@ export function buildElementSignatures(elements: readonly UiElementRecord[]): El
   const map = new Map<string, string>();
   for (const element of elements) {
     if (typeof element.locator === 'string' && element.locator.trim()) {
-      map.set(element.elementId, elementSignature(element));
+      map.set(elementLocatorKey(element.screenId, element.elementId), elementSignature(element));
     }
   }
   return map;
@@ -54,7 +55,7 @@ export function dedupeSharedElementChecks(checks: PlannedCheck[], signatures: El
   let deduped = 0;
   const out = checks.map((check) => {
     if (check.status !== 'PLANNED' || !check.targetElementId) return check;
-    const signature = signatures.get(check.targetElementId);
+    const signature = signatures.get(elementLocatorKey(check.screenId, check.targetElementId));
     if (!signature) return check;
     const key = `${check.kind}#${caseOf(check.title)}#${signature}`;
     const covering = firstSeen.get(key);
