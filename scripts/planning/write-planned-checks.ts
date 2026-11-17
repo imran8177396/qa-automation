@@ -3,11 +3,12 @@ import { readJsonIfExists, writeJson } from '../discovery/write-json';
 import {
   isGenerationInventory,
   type GenerationInventory,
+  type DiscoveredElementEvidence,
   type LocatorLookup,
   elementLocatorKey,
 } from '../discovery/generation-contract';
 import { downgradeUnrunnableChecks } from './runnable-guard';
-import { buildElementSignatures, dedupeSharedElementChecks } from './shared-element-dedupe';
+import { buildElementSignatures, dedupeSharedDestinations, dedupeSharedElementChecks } from './shared-element-dedupe';
 import type { PageMap } from '../discovery/page-map';
 import type { UiInventory } from '../discovery/ui-scan';
 import { loadConfig } from '../lib/load-config';
@@ -25,10 +26,15 @@ import type { PlannedCheck } from './types';
  */
 export function loadLocatorsFromUiInventory(): LocatorLookup {
   const ui = readJsonIfExists<UiInventory>(PATHS.uiInventoryFile);
-  const map = new Map<string, { locator: string; locatorCandidates: string[] }>();
+  const map = new Map<string, DiscoveredElementEvidence>();
   for (const element of ui?.elements ?? []) {
     if (typeof element.locator === 'string' && element.locator.trim()) {
-      map.set(elementLocatorKey(element.screenId, element.elementId), { locator: element.locator, locatorCandidates: element.locatorCandidates ?? [] });
+      map.set(elementLocatorKey(element.screenId, element.elementId), {
+        locator: element.locator,
+        locatorCandidates: element.locatorCandidates ?? [],
+        href: element.href ?? null,
+        attributes: element.attributes,
+      });
     }
   }
   return map;
@@ -75,9 +81,13 @@ export function writePlannedUiChecks(
   if (deduped > 0) {
     logStep(`${deduped} repeated shared-element check(s) were recorded NOT_TESTED; each control is checked once (not failures).`);
   }
-  writeJson(PATHS.plannedChecksFile, checks);
-  writeJson(PATHS.uiChecksFile, checks);
-  return checks;
+  const byDestination = fromInventory ? dedupeSharedDestinations(checks) : { checks, deduped: 0 };
+  if (byDestination.deduped > 0) {
+    logStep(`${byDestination.deduped} repeated destination check(s) were recorded NOT_TESTED; each destination is requested once (not failures).`);
+  }
+  writeJson(PATHS.plannedChecksFile, byDestination.checks);
+  writeJson(PATHS.uiChecksFile, byDestination.checks);
+  return byDestination.checks;
 }
 
 function main(): void {

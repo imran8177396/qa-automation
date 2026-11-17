@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { UiElementRecord } from '../discovery/ui-scan';
-import { buildElementSignatures, dedupeSharedElementChecks } from './shared-element-dedupe';
+import { buildElementSignatures, dedupeSharedDestinations, dedupeSharedElementChecks } from './shared-element-dedupe';
 import type { PlannedCheck } from './types';
 
 const element = (partial: Partial<UiElementRecord>): UiElementRecord =>
@@ -79,4 +79,21 @@ test('checks that are not PLANNED, or have no recorded element, are left exactly
 test('an element with no locator has no signature, so its checks are never merged', () => {
   const signatures = buildElementSignatures([element({ elementId: 'E1', locator: null })]);
   assert.equal(signatures.size, 0);
+});
+
+test('several links to one destination request it once; the repeat names the covering check', () => {
+  const nav = (id: string, href: string, kind = 'navigation') =>
+    check({ id, kind: kind as PlannedCheck['kind'], targetElementId: undefined, expect: { href } as PlannedCheck['expect'] });
+  const { checks, deduped } = dedupeSharedDestinations([
+    nav('N1', 'https://x/a/b'),
+    nav('N2', 'https://x/a/b'),
+    nav('N3', 'https://x/a/c'),
+    nav('B1', 'https://x/a/b', 'broken-link'),
+    check({ id: 'V1', kind: 'link-href', expect: { href: 'https://x/a/b' } as PlannedCheck['expect'] }),
+    check({ id: 'V2', kind: 'link-href', expect: { href: 'https://x/a/b' } as PlannedCheck['expect'] }),
+  ]);
+  assert.equal(deduped, 1);
+  assert.equal(checks.find((c) => c.id === 'N2')?.status, 'NOT_TESTED');
+  assert.match(checks.find((c) => c.id === 'N2')?.reason ?? '', /already checked by N1/);
+  for (const id of ['N1', 'N3', 'B1', 'V1', 'V2']) assert.equal(checks.find((c) => c.id === id)?.status, 'PLANNED', id);
 });

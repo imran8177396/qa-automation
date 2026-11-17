@@ -73,3 +73,29 @@ export function dedupeSharedElementChecks(checks: PlannedCheck[], signatures: El
   });
   return { checks: out, deduped };
 }
+
+/** Destination checks ask the same question of a URL however many links point at it: ask once per destination. */
+const DESTINATION_DEDUPE_KINDS: ReadonlySet<string> = new Set(['navigation', 'broken-link']);
+
+export function dedupeSharedDestinations(checks: PlannedCheck[]): DedupeResult {
+  const firstSeen = new Map<string, PlannedCheck>();
+  let deduped = 0;
+  const out = checks.map((check) => {
+    const href = check.expect?.href;
+    if (check.status !== 'PLANNED' || !href || !DESTINATION_DEDUPE_KINDS.has(check.kind)) return check;
+    const key = `${check.kind}#${href}`;
+    const covering = firstSeen.get(key);
+    if (!covering) {
+      firstSeen.set(key, check);
+      return check;
+    }
+    deduped += 1;
+    return {
+      ...check,
+      status: 'NOT_TESTED' as const,
+      action: 'none' as const,
+      reason: `NOT_TESTED: destination ${href} is already checked by ${covering.id}. Several links point at it and it is requested once. Not a product failure and not a pass.`,
+    };
+  });
+  return { checks: out, deduped };
+}

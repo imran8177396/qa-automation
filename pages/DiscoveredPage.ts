@@ -133,7 +133,11 @@ export class DiscoveredPage extends BasePage {
 
   async expectHref(selector: string, href: string): Promise<void> {
     const locator = await this.expectVisible(selector);
-    await expect(locator).toHaveAttribute('href', href);
+    // Discovery records the resolved destination, but the page often writes a relative href ("/career").
+    const actual = await locator.getAttribute('href');
+    expect(actual, `${selector} should have an href`).not.toBeNull();
+    const base = this.page.url();
+    expect(new URL(actual ?? '', base).href).toBe(new URL(href, base).href);
   }
 
   async clickLink(selector: string, expectedHref: string, pageUrl: string): Promise<void> {

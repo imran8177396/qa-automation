@@ -87,3 +87,29 @@ test('element ids restart on every screen: each screen gets its own locator, nev
   assert.equal(byPage.get('https://x/'), 'a#home');
   assert.equal(byPage.get('https://x/a'), 'a#about');
 });
+
+test('link journeys: same-site destinations stay runnable; click-through, other sites and kinds without a procedure are NOT_TESTED', () => {
+  const link = (kind: string, href: string) =>
+    check({ kind: kind as PlannedCheck['kind'], targetUrl: 'https://www.x.co/', expect: { locator: 'a#l', href } as PlannedCheck['expect'] });
+  assert.equal(unrunnableReason(link('navigation', 'https://www.x.co/a/b')), null);
+  assert.equal(unrunnableReason(link('navigation', 'https://x.co/a/b')), null, 'apex and www are the same site');
+  assert.equal(unrunnableReason(link('link-href', 'https://other.org/')), null, 'the href attribute is read on the page, no request is made');
+  assert.match(unrunnableReason(link('navigation', 'https://other.org/a/b')) ?? '', /another site/);
+  assert.match(unrunnableReason(link('broken-link', 'https://other.org/')) ?? '', /another site/);
+  assert.match(unrunnableReason(link('click-link', 'https://www.x.co/a')) ?? '', /leaves the page under test/);
+  assert.match(unrunnableReason(check({ kind: 'click-behavior' as PlannedCheck['kind'] })) ?? '', /no executable procedure/);
+});
+
+test('links carry the discovered href and attributes through the generation contract, keyed by screen', () => {
+  const inv = {
+    version: '1',
+    screens: [{ screenId: 'SCREEN-001', url: 'https://x/', elements: [{ elementId: 'ELEMENT-001', type: 'link', screenId: 'SCREEN-001', label: 'Career', category: 'link' }] }],
+  } as unknown as GenerationInventory;
+  const locators: LocatorLookup = new Map([
+    [elementLocatorKey('SCREEN-001', 'ELEMENT-001'), { locator: 'a#c', locatorCandidates: [], href: '/career', attributes: { target: '_blank' } }],
+  ]);
+  const el = generationInventoryToPageMapAndUi(inv, locators).ui.elements[0];
+  assert.equal(el?.href, '/career');
+  assert.equal(el?.attributes?.target, '_blank');
+  assert.equal(generationInventoryToPageMapAndUi(inv).ui.elements[0]?.href ?? null, null);
+});

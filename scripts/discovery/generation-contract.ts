@@ -219,7 +219,14 @@ function inputTypeHint(kind: string): string | null {
  * Does not fetch URLs, crawl, or invent min/max/options/required.
  */
 /** Real locators from the discovery UI inventory, keyed by elementId. The generation contract itself carries none. */
-export type LocatorLookup = ReadonlyMap<string, { locator: string; locatorCandidates: string[] }>;
+export interface DiscoveredElementEvidence {
+  locator: string;
+  locatorCandidates: string[];
+  /** Raw href from discovery. The generation contract carries none, so link checks had no destination to plan from. */
+  href?: string | null;
+  attributes?: Record<string, string>;
+}
+export type LocatorLookup = ReadonlyMap<string, DiscoveredElementEvidence>;
 
 /** Element ids restart on every screen (ELEMENT-001 exists once per screen), so an element is keyed by screen + id. */
 export function elementLocatorKey(screenId: string | undefined, elementId: string): string {
@@ -261,6 +268,7 @@ export function generationInventoryToPageMapAndUi(
       const elementType = discoveryCategoryFromContract(el.category, el.type);
       const kind = el.type as ElementKind;
       const name = el.label ?? null;
+      const discovered = locators?.get(elementLocatorKey(el.screenId ?? screen.screenId, el.elementId));
       const record = {
         page: screen.url,
         elementId: el.elementId,
@@ -269,6 +277,8 @@ export function generationInventoryToPageMapAndUi(
         type: kind,
         locator: locators?.get(elementLocatorKey(el.screenId ?? screen.screenId, el.elementId))?.locator ?? null,
         locatorCandidates: locators?.get(elementLocatorKey(el.screenId ?? screen.screenId, el.elementId))?.locatorCandidates ?? [],
+        ...(discovered?.href ? { href: discovered.href } : {}),
+        ...(discovered?.attributes ? { attributes: discovered.attributes } : {}),
         accessibleName: name,
         label: name,
         visible: true,

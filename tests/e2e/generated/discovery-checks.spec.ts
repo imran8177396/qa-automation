@@ -189,6 +189,14 @@ for (const check of planned) {
         break;
       }
 
+      case 'navigation': {
+        if (!check.expect?.href) throw new Error(`${check.id} missing href`);
+        const status = await discoveredPage.destinationStatus(check.expect.href, check.targetUrl);
+        expect(status, `${check.expect.href} returned ${status}`).toBeGreaterThanOrEqual(200);
+        expect(status, `${check.expect.href} returned ${status}`).toBeLessThan(400);
+        break;
+      }
+
       case 'click-link': {
         if (!selector || !check.expect?.href) throw new Error(`${check.id} missing href`);
         await discoveredPage.open(check.targetUrl);
