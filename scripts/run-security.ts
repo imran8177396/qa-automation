@@ -17,6 +17,7 @@ import { collectExposureFindings } from './security/exposure-findings';
 import { renderFindingsMarkdown, tallyFindings } from './security/findings';
 import { collectHttpsFinding } from './security/https';
 import { collectRateLimitFinding, collectSecurityHeaderFindings } from './security/headers';
+import { collectEdgeHeaderFindings } from './security/edge-headers';
 import { collectInputValidationFindings } from './security/input-validation';
 import { headerValue, pagePathOf, safeGet, type ProbeResult } from './security/probe';
 import { collectSensitiveFindings } from './security/sensitive';
@@ -230,6 +231,7 @@ async function main(): Promise<void> {
         isHttps,
       }),
       collectRateLimitFinding({ url: page.url, headers: probe.headers }),
+      ...collectEdgeHeaderFindings({ url: page.url, headers: probe.headers, setCookies: probe.setCookies, isLoopback }),
       ...collectCookieFindings({
         url: page.url,
         setCookies: probe.setCookies,
