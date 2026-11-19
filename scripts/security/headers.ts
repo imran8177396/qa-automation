@@ -35,6 +35,49 @@ function missingStatus(isLoopback: boolean, thirdParty: boolean): SecurityFindin
   return 'FAIL';
 }
 
+/** HSTS shorter than six months does not protect a returning visitor for long. */
+export const HSTS_MIN_MAX_AGE_SECONDS = 15_768_000;
+
+function cspWeakness(value: string): string | null {
+  // Policies are ';'-separated directives. script-src governs scripts, default-src is its fallback.
+  const directives = new Map<string, string[]>();
+  for (const part of value.split(';')) {
+    const [name, ...tokens] = part.trim().split(/\s+/);
+    if (name) directives.set(name.toLowerCase(), tokens);
+  }
+  const lower = (directives.get('script-src') ?? directives.get('default-src') ?? []).map((token) => token.toLowerCase());
+  // A nonce or hash makes browsers ignore 'unsafe-inline', so it is not weak then.
+  const inlineIgnored = lower.some((token) => token.startsWith("'nonce-") || token.startsWith("'sha") || token === "'strict-dynamic'");
+  const problems: string[] = [];
+  if (lower.includes("'unsafe-inline'") && !inlineIgnored) problems.push("script-src allows 'unsafe-inline'");
+  if (lower.includes("'unsafe-eval'")) problems.push("script-src allows 'unsafe-eval'");
+  if (lower.includes('*')) problems.push('script-src allows any origin (*)');
+  return problems.length > 0 ? problems.join('; ') : null;
+}
+
+function hstsWeakness(value: string): string | null {
+  const match = /max-age\s*=\s*"?(\d+)/i.exec(value);
+  if (!match) return 'no max-age directive';
+  return Number(match[1]) < HSTS_MIN_MAX_AGE_SECONDS ? `max-age is under ${HSTS_MIN_MAX_AGE_SECONDS} seconds (six months)` : null;
+}
+
+function referrerWeakness(value: string): string | null {
+  // Several comma-separated policies are allowed; a browser uses the last one it understands.
+  const last = value.split(',').map((token) => token.trim().toLowerCase()).filter(Boolean).pop();
+  return last === 'unsafe-url' || last === 'no-referrer-when-downgrade' ? `policy ${last} sends the full URL to other sites` : null;
+}
+
+/**
+ * Why a header that is present still gives little protection, or null when nothing weak was seen. Reads only the
+ * directives named here; a header it does not recognise is not judged.
+ */
+export function headerWeakness(header: string, value: string): string | null {
+  if (header === 'content-security-policy') return cspWeakness(value);
+  if (header === 'strict-transport-security') return hstsWeakness(value);
+  if (header === 'referrer-policy') return referrerWeakness(value);
+  return null;
+}
+
 function observedHeader(headers: Record<string, string>, rule: HeaderRule): { name: string; value: string } | null {
   const primary = headerValue(headers, rule.header);
   if (primary) return { name: rule.header, value: primary };
@@ -112,6 +155,22 @@ export function collectSecurityHeaderFindings(input: {
         page: input.url,
         pagePath,
         expected: 'nosniff',
+        actual: 'present (value not copied)',
+      });
+      continue;
+    }
+
+    const weakness = headerWeakness(rule.header, hit.value);
+    if (weakness) {
+      // Present but weak is a WARNING, never a FAIL and never a PASS. The header value itself is not copied.
+      findings.push({
+        status: 'WARNING',
+        rule: rule.rule,
+        severity: 'low',
+        detail: `${hit.name} is present but weak: ${weakness}`,
+        page: input.url,
+        pagePath,
+        expected: `${rule.header} without: ${weakness}`,
         actual: 'present (value not copied)',
       });
       continue;
