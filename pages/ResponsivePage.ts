@@ -23,6 +23,8 @@ import { settleDocumentFonts } from '../scripts/visual/stabilize';
 import type { ViewportProfile } from '../scripts/responsive/viewports';
 
 const ALIGNMENT_SLACK_PX = 24;
+/** "Menu" or "Toggle menu", but not "Close menu": a site can hold both buttons, and a looser match breaks strict mode. */
+const MENU_TOGGLE_NAME = /^(toggle )?menu$/i;
 
 export class ResponsivePage extends BasePage {
   readonly loginForm: LoginForm;
@@ -66,7 +68,7 @@ export class ResponsivePage extends BasePage {
   }
 
   get menuToggle(): Locator {
-    return this.page.getByRole('button', { name: 'Menu' });
+    return this.page.getByRole('button', { name: MENU_TOGGLE_NAME });
   }
 
   get siteNav(): Locator {
