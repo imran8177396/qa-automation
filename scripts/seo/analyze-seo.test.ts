@@ -73,6 +73,19 @@ test('analyzeSeo() notes missing Open Graph tags only when both title and descri
   assert.ok(!partial.some((f) => f.rule === 'missing-open-graph'));
 });
 
+test('analyzeSeo() notes a missing og:image when Open Graph text exists, and nothing when it is present or OG is absent', () => {
+  const noImage = analyzeSeo(makeDiscovery([makePage({ ogImage: null })]));
+  const row = noImage.find((f) => f.rule === 'missing-og-image');
+  assert.ok(row);
+  assert.equal(row!.status, 'NOTE');
+  assert.equal(row!.severity, 'info');
+
+  assert.ok(!analyzeSeo(makeDiscovery([makePage({ ogImage: 'https://example.com/og.png' })])).some((f) => f.rule === 'missing-og-image'));
+  // With no Open Graph text at all, the existing missing-open-graph note covers it; no second note.
+  const noOg = analyzeSeo(makeDiscovery([makePage({ ogTitle: null, ogDescription: null, ogImage: null })]));
+  assert.ok(!noOg.some((f) => f.rule === 'missing-og-image'));
+});
+
 test('analyzeSeo() flags a non-HTTPS page even when it failed to load', () => {
   const findings = analyzeSeo(
     makeDiscovery([makePage({ url: 'http://example.com/insecure', status: null, ok: false, error: 'timeout' })])

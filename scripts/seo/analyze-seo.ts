@@ -209,6 +209,19 @@ export function analyzeSeo(discovery: DiscoveryResult): SeoFinding[] {
           '(absent)'
         )
       );
+    } else if (!page.ogImage?.trim()) {
+      findings.push(
+        problem(
+          nextId,
+          'missing-og-image',
+          'info',
+          'NOTE',
+          page.url,
+          'Page has Open Graph text but no og:image, so social shares show no preview image. An observation; whether the image URL loads is not checked here.',
+          'og:image when social previews are in scope',
+          '(absent)'
+        )
+      );
     }
   }
 
