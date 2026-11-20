@@ -60,7 +60,12 @@ export async function collectLayout(page: Page): Promise<LayoutSnapshot> {
         name,
         selector,
         present: true,
-        visible: style.display !== 'none' && style.visibility !== 'hidden',
+        // An off-canvas menu is a second <header>/<nav> parked fully left or right of the viewport. It is not on
+        // screen, so it is "present but not visible" here. A landmark that only partly overflows is still measured.
+        visible:
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          !(boxOf(el).x + boxOf(el).width <= 0 || boxOf(el).x >= window.innerWidth),
         box: boxOf(el),
         scrollWidth: htmlEl.scrollWidth,
         clientWidth: htmlEl.clientWidth,

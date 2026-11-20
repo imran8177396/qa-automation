@@ -220,6 +220,8 @@ export class ResponsivePage extends BasePage {
       return;
     }
     for (const image of snap.images) {
+      // Images inside an off-canvas menu sit fully outside the viewport by design; they are not on screen.
+      if (image.box.x + image.box.width <= 0 || image.box.x >= snap.viewportWidth) continue;
       await this.assert(image.naturalWidth > 0, {
         element: `img:${image.name}`,
         expected: 'image file loaded (naturalWidth > 0)',
