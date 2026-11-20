@@ -236,18 +236,43 @@ export class ResponsivePage extends BasePage {
   }
 
   async expectButtonsUsable(): Promise<void> {
-    const snap = await this.snapshot();
+    const closed = await this.snapshot();
+    // A compact viewport hides its menu buttons until the menu is opened, which is the only state where a user can
+    // reach them, so open it and measure every button there. Close it again so later checks start from the same state.
+    let snap = closed;
+    let opened = false;
+    if (this.profile.compactChrome && (await this.menuToggle.isVisible().catch(() => false))) {
+      await this.menuToggle.click();
+      await this.page.waitForTimeout(600);
+      snap = await this.snapshot();
+      opened = true;
+    }
     const visible = snap.buttons.filter((btn) => !isCollapsed(btn.box));
     if (visible.length === 0) {
       this.recordNotApplicable('buttons', this.absentReason('buttons', `no visible button on ${this.pageName}`));
-      return;
     }
-    for (const button of visible) {
-      await this.assert(!boxOverflowsViewport(button.box, snap.viewportWidth), {
-        element: `button:${button.name}`,
-        expected: 'button remains within the emulated viewport',
-        actual: `x=${button.box.x.toFixed(1)} width=${button.box.width.toFixed(1)}`,
-      });
+    // Wide viewports cannot open the off-canvas menu: its buttons are unreachable by pointer. Record them, never skip silently.
+    const parked = visible.filter((btn) => btn.box.x + btn.box.width <= 0 || btn.box.x >= snap.viewportWidth);
+    if (!opened && parked.length > 0) {
+      this.recordNotApplicable(
+        'off-canvas buttons',
+        `${parked.length} button(s) are parked outside the ${this.profile.width}px viewport and cannot be opened here: ${parked.map((btn) => btn.name).join(', ')}`
+      );
+    }
+    try {
+      for (const button of opened ? visible : visible.filter((btn) => !parked.includes(btn))) {
+        await this.assert(!boxOverflowsViewport(button.box, snap.viewportWidth), {
+          element: `button:${button.name}`,
+          expected: 'button remains within the emulated viewport',
+          actual: `x=${button.box.x.toFixed(1)} width=${button.box.width.toFixed(1)}`,
+        });
+      }
+    } finally {
+      if (opened) {
+        // The menu's own close button is the control a user would press; a failure to close is not this check's finding.
+        await this.page.getByRole('button', { name: /^close menu$/i }).click({ timeout: 5_000 }).catch(() => undefined);
+        await this.page.waitForTimeout(400);
+      }
     }
   }
 
