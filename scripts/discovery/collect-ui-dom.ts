@@ -126,7 +126,11 @@ export function collectUiDomScript(testIdAttributes: string[] = ['data-testid', 
       maxLength: input.maxLength > 0 ? String(input.maxLength) : el.getAttribute('maxlength'),
       formMethod: (el.closest && el.closest('form') && el.closest('form').getAttribute('method')) || null,
       href: el.getAttribute('href'),
-      isSubmit: input.type === 'submit' || el.getAttribute('type') === 'submit',
+      // A <button> with no type attribute reports .type === 'submit' by default, even outside any form. It submits
+      // only when it sits inside a <form>; an explicit type="submit" always counts.
+      isSubmit:
+        el.getAttribute('type') === 'submit' ||
+        (tagName === 'button' && !el.getAttribute('type') && Boolean(el.closest && el.closest('form'))),
       attributes: relevantAttributes(el),
       optionValues: (function () {
         if (tagName !== 'select') return undefined;
