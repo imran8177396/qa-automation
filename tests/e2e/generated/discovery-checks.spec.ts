@@ -207,7 +207,7 @@ for (const check of planned) {
       case 'click-button': {
         if (!selector) throw new Error(`${check.id} missing locator`);
         await discoveredPage.open(check.targetUrl);
-        await discoveredPage.clickButton(selector);
+        await discoveredPage.clickButtonSafely(selector);
         break;
       }
 

@@ -1,6 +1,7 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { LoginForm } from '../components/LoginForm';
 import { BasePage } from './BasePage';
+import { buttonClickBlockReason, storageChange, writeRequests, type ObservedRequest } from '../scripts/safety/button-click';
 
 const NAV_TIMEOUT_MS = 30000;
 
@@ -156,6 +157,82 @@ export class DiscoveredPage extends BasePage {
     const locator = await this.expectVisible(selector);
     await expect(locator).toBeEnabled();
     await locator.click();
+  }
+
+  /**
+   * Presses a non-destructive button and observes the result. Refuses (fails) when the button is a submit, sits in a
+   * form, or has a commit label; fails when the press sends a non-GET request, changes cookies or localStorage
+   * (consent buttons excepted), logs a new console error, takes the visitor to another site, leaves aria-expanded
+   * unchanged, or opens a dialog that Escape cannot close. A same-site navigation is allowed and not judged.
+   */
+  async clickButtonSafely(selector: string): Promise<void> {
+    const locator = await this.expectVisible(selector);
+    await expect(locator).toBeEnabled();
+
+    const facts = await locator.evaluate((el) => ({
+      label: (el.getAttribute('aria-label') || el.textContent || '').trim(),
+      typeAttribute: el.getAttribute('type'),
+      insideForm: Boolean(el.closest('form')),
+      href: el.getAttribute('href'),
+      expandedBefore: el.getAttribute('aria-expanded'),
+    }));
+    const refusal = buttonClickBlockReason({
+      label: facts.label,
+      isSubmit: (facts.typeAttribute ?? '').toLowerCase() === 'submit',
+      insideForm: facts.insideForm,
+      typeAttribute: facts.typeAttribute,
+      href: facts.href,
+      pageUrl: this.page.url(),
+    });
+    expect(refusal, `refusing to press "${facts.label}": ${refusal}`).toBeNull();
+
+    const readStorage = () =>
+      this.page.evaluate(() => ({ cookies: document.cookie, local: JSON.stringify(window.localStorage) }));
+    const before = await readStorage();
+    const requests: ObservedRequest[] = [];
+    const consoleErrors: string[] = [];
+    const onRequest = (request: { method(): string; url(): string }) => requests.push({ method: request.method(), url: request.url() });
+    const onConsole = (message: { type(): string; text(): string }) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    };
+    const onPageError = (error: Error) => consoleErrors.push(error.message);
+    this.page.on('request', onRequest);
+    this.page.on('console', onConsole);
+    this.page.on('pageerror', onPageError);
+    const startOrigin = new URL(this.page.url()).hostname.replace(/^www\./, '');
+
+    try {
+      await locator.click();
+      await this.page.waitForTimeout(600);
+    } finally {
+      this.page.off('request', onRequest);
+      this.page.off('console', onConsole);
+      this.page.off('pageerror', onPageError);
+    }
+
+    const landedOn = new URL(this.page.url()).hostname.replace(/^www\./, '');
+    expect(landedOn, 'the press took the visitor to another site').toBe(startOrigin);
+    const writes = writeRequests(requests);
+    expect(writes, `the press sent a request that can write: ${writes.map((row) => `${row.method} ${row.url}`).join('; ')}`).toEqual([]);
+    expect(consoleErrors, `the press logged a console error: ${consoleErrors.join(' | ').slice(0, 300)}`).toEqual([]);
+
+    // If the press navigated within the site the button is gone; only a button still on the page can be judged further.
+    if ((await locator.count().catch(() => 0)) > 0) {
+      const after = await readStorage().catch(() => null);
+      const change = after ? storageChange(before, after, facts.label) : null;
+      expect(change, `the press changed stored state: ${change}`).toBeNull();
+      if (facts.expandedBefore !== null) {
+        await expect(locator, 'aria-expanded did not change after the press').not.toHaveAttribute('aria-expanded', facts.expandedBefore, {
+          timeout: 3_000,
+        });
+      }
+    }
+
+    const dialog = this.page.getByRole('dialog').first();
+    if (await dialog.isVisible().catch(() => false)) {
+      await this.page.keyboard.press('Escape');
+      await expect(dialog, 'the dialog the press opened did not close on Escape').toBeHidden({ timeout: 3_000 });
+    }
   }
 
   async selectFirstAlternative(selector: string): Promise<void> {
