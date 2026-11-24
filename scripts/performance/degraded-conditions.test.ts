@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, type Browser } from '@playwright/test';
 import { isPlaywrightBrowserInstalled, MISSING_CHROMIUM_UNIT_REASON } from '../lib/playwright-browsers';
-import { SLOW_LOAD_NOTE_MS, SLOW_NETWORK, judgeSlowLoad } from './degraded-conditions';
+import { SLOW_LOAD_NOTE_MS, SLOW_NETWORK, isBlockableThirdParty, judgeBlockedThirdParty, judgeSlowLoad } from './degraded-conditions';
 
 test('a heading that appears with no uncaught error passes', () => {
   const verdict = judgeSlowLoad({ headingVisible: true, pageErrors: [], elapsedMs: 5_000 });
@@ -49,4 +49,32 @@ test('Chromium accepts the slow-network profile through CDP', { timeout: 90000 }
   } finally {
     await browser?.close();
   }
+});
+
+test('isBlockableThirdParty() blocks scripts and data calls to other sites only', () => {
+  const page = 'https://www.example.test/home';
+  assert.equal(isBlockableThirdParty('script', 'https://cdn.tracker.test/t.js', page), true);
+  assert.equal(isBlockableThirdParty('fetch', 'https://api.other.test/x', page), true);
+  assert.equal(isBlockableThirdParty('script', 'https://example.test/app.js', page), false);
+  assert.equal(isBlockableThirdParty('script', 'https://static.example.test/app.js', page), false);
+  assert.equal(isBlockableThirdParty('image', 'https://cdn.tracker.test/p.png', page), false);
+  assert.equal(isBlockableThirdParty('script', 'not a url', page), false);
+});
+
+test('blocking third parties: no requests is NOT_APPLICABLE, never PASS', () => {
+  const verdict = judgeBlockedThirdParty({ headingVisible: true, baselineErrors: [], blockedErrors: [], blockedRequests: 0 });
+  assert.equal(verdict.status, 'NOT_APPLICABLE');
+});
+
+test('blocking third parties: a still-rendering page with no new error passes', () => {
+  const verdict = judgeBlockedThirdParty({ headingVisible: true, baselineErrors: ['old'], blockedErrors: ['old'], blockedRequests: 4 });
+  assert.equal(verdict.status, 'PASS');
+  assert.match(verdict.detail, /4 third-party/);
+});
+
+test('blocking third parties: a missing heading or a newly introduced error fails; an error that was already there does not', () => {
+  assert.equal(judgeBlockedThirdParty({ headingVisible: false, baselineErrors: [], blockedErrors: [], blockedRequests: 2 }).status, 'FAIL');
+  const introduced = judgeBlockedThirdParty({ headingVisible: true, baselineErrors: ['old'], blockedErrors: ['old', 'gtag is not defined'], blockedRequests: 2 });
+  assert.equal(introduced.status, 'FAIL');
+  assert.match(introduced.detail, /gtag is not defined/);
 });

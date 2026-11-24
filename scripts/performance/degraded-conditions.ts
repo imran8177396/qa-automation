@@ -45,3 +45,58 @@ export function judgeSlowLoad(facts: DegradedLoadFacts): DegradedLoadVerdict {
   if (problems.length > 0) return { status: 'FAIL', detail: problems.join('; '), notes };
   return { status: 'PASS', detail: `Heading visible after ${seconds}s on ${SLOW_NETWORK.label}, no uncaught errors.`, notes };
 }
+
+/** Blocked-third-party checks cover the first pages only; each page is loaded twice (baseline, then blocked). */
+export const BLOCKED_PAGE_LIMIT = 5;
+
+/** Requests of these types are the ones a content blocker stops: scripts and background data calls. */
+const BLOCKABLE_TYPES = new Set(['script', 'xhr', 'fetch']);
+
+function siteOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** True when the request is a script or data call to a host that is neither the page's site nor one of its subdomains. */
+export function isBlockableThirdParty(resourceType: string, requestUrl: string, pageUrl: string): boolean {
+  if (!BLOCKABLE_TYPES.has(resourceType)) return false;
+  const host = siteOf(requestUrl);
+  const site = siteOf(pageUrl);
+  if (!host || !site) return false;
+  return host !== site && !host.endsWith(`.${site}`);
+}
+
+export interface BlockedLoadFacts {
+  headingVisible: boolean;
+  /** Uncaught errors seen when the page loaded normally. */
+  baselineErrors: string[];
+  /** Uncaught errors seen with third-party scripts blocked. */
+  blockedErrors: string[];
+  blockedRequests: number;
+}
+
+export interface BlockedLoadVerdict {
+  status: 'PASS' | 'FAIL' | 'NOT_APPLICABLE';
+  detail: string;
+}
+
+export function judgeBlockedThirdParty(facts: BlockedLoadFacts): BlockedLoadVerdict {
+  if (facts.blockedRequests === 0) {
+    return { status: 'NOT_APPLICABLE', detail: 'The page made no third-party script or data requests, so there was nothing to block.' };
+  }
+  const baseline = new Set(facts.baselineErrors);
+  const introduced = facts.blockedErrors.filter((message) => !baseline.has(message));
+  const problems: string[] = [];
+  if (!facts.headingVisible) problems.push('no heading became visible with third-party scripts blocked');
+  if (introduced.length > 0) {
+    problems.push(`blocking third-party scripts caused an uncaught error that the normal load did not have: ${introduced[0]!.slice(0, 200)}`);
+  }
+  if (problems.length > 0) return { status: 'FAIL', detail: problems.join('; ') };
+  return {
+    status: 'PASS',
+    detail: `${facts.blockedRequests} third-party script or data request(s) blocked; the heading still renders and no new uncaught error appeared.`,
+  };
+}
