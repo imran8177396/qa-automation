@@ -5,7 +5,7 @@ import { applicableTestTypes } from '../discovery/test-types';
 import type { PageMap } from '../discovery/page-map';
 import type { UiElementRecord, UiInventory } from '../discovery/ui-scan';
 import { buildScenarioInventory } from './scenario-inventory';
-import { POSITIVE_FIXTURES } from './positive-cases';
+import { BUTTON_CLICK_CAP, POSITIVE_FIXTURES } from './positive-cases';
 
 function pageMap(pages: PageMap['pages']): PageMap {
   return {
@@ -294,4 +294,62 @@ test('no positive subcase is marked PASS', () => {
       (c) => c.status === 'PLANNED' || c.status === 'BLOCKED' || c.status === 'NOT_TESTED' || c.status === 'NOT_APPLICABLE'
     )
   );
+});
+
+function plainButton(elementId: string, label: string, overrides: Partial<UiElementRecord> = {}): UiElementRecord {
+  return element({
+    elementId,
+    elementType: 'button',
+    tag: 'button',
+    locator: `text=${label}`,
+    accessibleName: label,
+    evidence: 'button',
+    ...overrides,
+  });
+}
+
+function clickRow(checks: ReturnType<typeof buildScenarioInventory>, elementId: string) {
+  return positiveRows(checks, elementId).find((c) => c.id.endsWith('positive-click'));
+}
+
+test('a plain button with no href is PLANNED as a safe click; commit labels and submits are not', () => {
+  const checks = buildScenarioInventory(
+    pageMap([page('/form.html')]),
+    ui([
+      plainButton('UI-B-PLAIN', 'Next slide'),
+      plainButton('UI-B-BUY', 'Buy now'),
+      plainButton('UI-B-SUB', 'Go', { isSubmit: true }),
+    ]),
+    safety
+  );
+  const plain = clickRow(checks, 'UI-B-PLAIN');
+  assert.equal(plain?.status, 'PLANNED');
+  assert.equal(plain?.expect?.locator, 'text=Next slide');
+  assert.notEqual(clickRow(checks, 'UI-B-BUY')?.status, 'PLANNED');
+  assert.notEqual(clickRow(checks, 'UI-B-SUB')?.status, 'PLANNED');
+});
+
+test('the same button on a second page is planned once', () => {
+  const checks = buildScenarioInventory(
+    pageMap([page('/form.html'), page('/other.html')]),
+    ui([
+      plainButton('UI-B-A', 'Services', { page: 'http://app.test/form.html' }),
+      plainButton('UI-B-B', 'Services', { page: 'http://app.test/other.html' }),
+    ]),
+    safety
+  );
+  assert.equal(clickRow(checks, 'UI-B-A')?.status, 'PLANNED');
+  const second = clickRow(checks, 'UI-B-B');
+  assert.equal(second?.status, 'NOT_TESTED');
+  assert.match(second?.reason ?? '', /already planned/);
+});
+
+test('buttons beyond the click-check cap are recorded NOT_TESTED, not dropped', () => {
+  const many = Array.from({ length: BUTTON_CLICK_CAP + 3 }, (_, i) => plainButton(`UI-B-${i}`, `Panel ${i}`));
+  const checks = buildScenarioInventory(pageMap([page('/form.html')]), ui(many), safety);
+  const rows = many.map((m) => clickRow(checks, m.elementId));
+  assert.equal(rows.filter((r) => r?.status === 'PLANNED').length, BUTTON_CLICK_CAP);
+  const over = rows.filter((r) => r?.status === 'NOT_TESTED');
+  assert.equal(over.length, 3);
+  assert.match(over[0]?.reason ?? '', /cap of 80/);
 });

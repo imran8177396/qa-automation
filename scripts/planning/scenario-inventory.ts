@@ -31,7 +31,12 @@ import { buildFormPlansForScreen, type FormPlanningOptions } from './form-cases'
 import { buildLinkSubcases, isLinkKindForPlanning } from './link-cases';
 import { buildLoginPlansForScreen, buildAccessGateCoverageNotes, type LoginPlanningOptions } from './login-cases';
 import { buildNegativeSubcases } from './negative-cases';
-import { buildPositiveSubcases, mergePositiveExclusions } from './positive-cases';
+import {
+  BUTTON_CLICK_CAP,
+  buildPositiveSubcases,
+  mergePositiveExclusions,
+  type ButtonClickBudget,
+} from './positive-cases';
 import {
   buildRolePermissionPlans,
   type RolePermissionRule,
@@ -314,6 +319,7 @@ export function buildScenarioInventory(
 ): PlannedCheck[] {
   const checks: PlannedCheck[] = [];
   const seq = { n: 0 };
+  const clickBudget: ButtonClickBudget = { seen: new Set<string>(), cap: BUTTON_CLICK_CAP };
   const planningOptions: ScenarioInventoryOptions = {
     environment: options?.environment,
     authorizeDestructive: options?.authorizeDestructive === true,
@@ -469,7 +475,7 @@ export function buildScenarioInventory(
       for (const row of applied) {
         switch (row.category) {
           case 'positive':
-            planPositive({ ...planCtx, stateChanging, kind, onExclude: (note) => positiveExclusions.push(note) });
+            planPositive({ ...planCtx, stateChanging, kind, clicks: clickBudget, onExclude: (note) => positiveExclusions.push(note) });
             break;
           case 'negative':
             planNegative({ ...planCtx, onExclude: (note) => negativeExclusions.push(note) });
@@ -936,6 +942,7 @@ function planPositive(input: {
   screenId?: string;
   kind?: ElementKind;
   pageElements?: UiElementRecord[];
+  clicks?: ButtonClickBudget;
   onExclude?: (note: string) => void;
 }): void {
   const {
@@ -1056,6 +1063,7 @@ function planPositive(input: {
     stateChanging,
     kind,
     pageElements: pageElements ?? [],
+    clicks: input.clicks,
   });
   for (const note of extra.exclusions) {
     onExclude?.(note);

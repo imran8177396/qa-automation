@@ -5,6 +5,7 @@
  */
 
 import { authorize } from '../core/safety-policy';
+import { buttonClickBlockReason } from '../safety/button-click';
 import {
   isBlockedActionKind,
   type ElementKind,
@@ -61,6 +62,14 @@ export interface PositiveSubcasePlan {
   reason?: string;
   expect?: PlannedCheck['expect'];
 }
+
+/** Shared across a planning run: each distinct button (label + locator) is planned once, up to `cap`. */
+export interface ButtonClickBudget {
+  seen: Set<string>;
+  cap: number;
+}
+
+export const BUTTON_CLICK_CAP = 80;
 
 export interface PositiveCaseResult {
   /** Executable or recorded positive subcase rows (never PASS). */
@@ -563,7 +572,8 @@ function planButtonPositive(
   control: ControlKind,
   locator: string,
   stateChanging: boolean,
-  kind: ElementKind | undefined
+  kind: ElementKind | undefined,
+  clicks?: ButtonClickBudget
 ): PositiveCaseResult {
   const plans: PositiveSubcasePlan[] = [];
   const exclusions: string[] = [];
@@ -606,14 +616,52 @@ function planButtonPositive(
   } else {
     const href = element.href ?? '';
     if (!href) {
-      pushUnique(seen, plans, {
-        subcaseId: 'positive-click',
-        kind: 'click-button',
-        title: `${label} — positive-click`,
-        status: 'NOT_TESTED',
-        action: 'none',
-        reason: 'NOT_TESTED: no destination discovered',
+      // `label` carries the page URL; the rule and the dedupe key use the button's own name.
+      const buttonName = (element.accessibleName || element.label || '').trim();
+      const refusal = buttonClickBlockReason({
+        label: buttonName,
+        isSubmit: Boolean(element.isSubmit),
+        insideForm: false,
+        typeAttribute: null,
+        href: null,
+        pageUrl: element.page,
       });
+      const key = `${buttonName.toLowerCase()}|${element.locator ?? locator}`;
+      let status: CheckStatus = 'NOT_TESTED';
+      let reason = 'NOT_TESTED: no destination discovered';
+      if (!clicks) {
+        // No shared budget supplied: keep the previous behaviour.
+      } else if (refusal) {
+        reason = `NOT_TESTED: button not pressed — ${refusal}`;
+      } else if (clicks.seen.has(key)) {
+        reason = 'NOT_TESTED: same button already planned on another page';
+      } else if (clicks.seen.size >= clicks.cap) {
+        reason = `NOT_TESTED: over the click-check cap of ${clicks.cap} distinct buttons`;
+      } else {
+        clicks.seen.add(key);
+        status = 'PLANNED';
+      }
+      pushUnique(
+        seen,
+        plans,
+        status === 'PLANNED'
+          ? {
+              subcaseId: 'positive-click',
+              kind: 'click-button',
+              title: `${label} — positive-click`,
+              status,
+              action: 'observe',
+              expect: { locator, control },
+            }
+          : {
+              subcaseId: 'positive-click',
+              kind: 'click-button',
+              title: `${label} — positive-click`,
+              status,
+              action: 'none',
+              reason,
+            }
+      );
     } else if (!authorize({ kind: 'click-button', correlatesWithStateChange: false })) {
       pushUnique(seen, plans, {
         subcaseId: 'positive-click',
@@ -775,6 +823,7 @@ export function buildPositiveSubcases(input: {
   stateChanging: boolean;
   kind?: ElementKind;
   pageElements?: UiElementRecord[];
+  clicks?: ButtonClickBudget;
 }): PositiveCaseResult {
   const { element, purpose, control, label, locator, stateChanging, kind } = input;
   const pageElements = input.pageElements ?? [];
@@ -790,7 +839,7 @@ export function buildPositiveSubcases(input: {
     return planRadioPositive(element, label, control, locator, fillAuthorized, pageElements);
   }
   if (purpose === 'button') {
-    return planButtonPositive(element, label, control, locator, stateChanging, kind);
+    return planButtonPositive(element, label, control, locator, stateChanging, kind, input.clicks);
   }
   if (purpose === 'navigation-link') {
     return planLinkPositive(element, label, control, locator, stateChanging);
