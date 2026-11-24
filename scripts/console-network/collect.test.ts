@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { DiscoveryResult } from '../discovery/types';
 import type { QaConfig } from '../types';
-import { collectConsoleNetworkFindings, findingsForObservation, type PageObserver } from './collect';
+import { CONSOLE_ERROR_BUDGET, collectConsoleNetworkFindings, findingsForObservation, type PageObserver } from './collect';
 import { buildConsoleNetworkSummary } from './findings';
 import type { PageObservation } from './types';
 
@@ -19,6 +19,31 @@ function discovery(pages: Array<Record<string, unknown>>): DiscoveryResult {
 const config = { urls: { website: `${ORIGIN}/` } } as unknown as QaConfig;
 
 describe('console-network findings', () => {
+  it('adds one low-severity budget row only when a page has more than the allowed distinct console errors', () => {
+    const within = findingsForObservation(
+      observation({ consoleErrors: Array.from({ length: CONSOLE_ERROR_BUDGET }, (_, i) => `error ${i}`) }),
+      ORIGIN
+    );
+    assert.equal(within.some((row) => row.rule === 'console-error-budget'), false);
+
+    const over = findingsForObservation(
+      observation({
+        consoleErrors: [
+          ...Array.from({ length: CONSOLE_ERROR_BUDGET + 1 }, (_, i) => `error ${i}`),
+          'error 0',
+          'error 0',
+        ],
+      }),
+      ORIGIN
+    );
+    const budget = over.filter((row) => row.rule === 'console-error-budget');
+    assert.equal(budget.length, 1);
+    assert.equal(budget[0]!.status, 'FAIL');
+    assert.equal(budget[0]!.severity, 'low');
+    assert.match(budget[0]!.actual ?? '', /6 distinct console errors \(8 messages in total\)/);
+    assert.equal(over.filter((row) => row.rule === 'console-error').length, CONSOLE_ERROR_BUDGET + 1);
+  });
+
   it('passes a clean page on both rules', () => {
     const findings = findingsForObservation(observation(), ORIGIN);
     assert.deepEqual(

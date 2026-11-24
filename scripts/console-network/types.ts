@@ -1,6 +1,6 @@
 export type ConsoleNetworkStatus = 'PASS' | 'FAIL' | 'NOT_RUN';
 
-export type ConsoleNetworkRule = 'console-error' | 'failed-request';
+export type ConsoleNetworkRule = 'console-error' | 'console-error-budget' | 'failed-request';
 
 export interface ConsoleNetworkFinding {
   status: ConsoleNetworkStatus;

@@ -8,6 +8,8 @@ import type { ConsoleNetworkFinding, PageObservation } from './types';
 const NAVIGATION_TIMEOUT_MS = 30_000;
 const SETTLE_TIMEOUT_MS = 5_000;
 const MESSAGE_LIMIT = 500;
+/** A page with more distinct console errors than this gets one extra summary row (the per-error rows are unchanged). */
+export const CONSOLE_ERROR_BUDGET = 5;
 
 export type PageObserver = (url: string) => Promise<PageObservation>;
 
@@ -94,6 +96,18 @@ export function findingsForObservation(observation: PageObservation, origin: str
       detail: `JS console error on load.${settleNote}`,
       expected: 'no console errors',
       actual: message,
+    });
+  }
+
+  if (messages.length > CONSOLE_ERROR_BUDGET) {
+    findings.push({
+      status: 'FAIL',
+      rule: 'console-error-budget',
+      severity: 'low',
+      page,
+      detail: `More than ${CONSOLE_ERROR_BUDGET} distinct JS console errors on load.${settleNote}`,
+      expected: `at most ${CONSOLE_ERROR_BUDGET} distinct console errors`,
+      actual: `${messages.length} distinct console errors (${observation.consoleErrors.length} messages in total)`,
     });
   }
 
