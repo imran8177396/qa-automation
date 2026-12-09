@@ -280,8 +280,9 @@ export function buildA11yPlansForScreen(input: {
 
   // a11y-labels
   const labeled = interactive.filter(hasLabelOrName);
-  if (labeled.length > 0) {
-    const listed = labeled.map(describeElement).join(', ');
+  const labeledWithLocator = labeled.filter((el) => el.locator != null);
+  if (labeledWithLocator.length > 0) {
+    const listed = labeledWithLocator.map(describeElement).join(', ');
     pushUnique(seen, plans, {
       subcaseId: 'a11y-labels',
       kind: 'accessible-name',
@@ -291,6 +292,8 @@ export function buildA11yPlansForScreen(input: {
       category: 'accessibility',
       expect: {
         note: observeNote(`observe labels/accessible names in scan for: ${listed}`),
+        locator: labeledWithLocator[0]!.locator ?? undefined,
+        accessibleName: elementLabel(labeledWithLocator[0]!) || undefined,
       },
     });
   } else {
@@ -324,20 +327,33 @@ export function buildA11yPlansForScreen(input: {
         : namedWithoutDuplicate.length < namedInteractive.length
           ? ' (skipped elements that already have an accessibility accessible-name scenario row)'
           : '';
-    pushUnique(seen, plans, {
-      subcaseId: 'a11y-accessible-name',
-      kind: 'accessible-name',
-      title: `${screenLabel} — accessibility accessible names`,
-      status: 'PLANNED',
-      action: 'observe',
-      category: 'accessibility',
-      expect: {
-        note: observeNote(
-          `observe accessible names in scan for: ${listed}${duplicateNote}`
-        ),
-        accessibleName: listSource[0] ? elementLabel(listSource[0]) : undefined,
-      },
-    });
+    if (listSource[0]?.locator != null) {
+      pushUnique(seen, plans, {
+        subcaseId: 'a11y-accessible-name',
+        kind: 'accessible-name',
+        title: `${screenLabel} — accessibility accessible names`,
+        status: 'PLANNED',
+        action: 'observe',
+        category: 'accessibility',
+        expect: {
+          note: observeNote(
+            `observe accessible names in scan for: ${listed}${duplicateNote}`
+          ),
+          locator: listSource[0].locator,
+          accessibleName: listSource[0] ? elementLabel(listSource[0]) : undefined,
+        },
+      });
+    } else {
+      pushUnique(seen, plans, {
+        subcaseId: 'a11y-accessible-name',
+        kind: 'accessible-name',
+        title: `${screenLabel} — accessibility accessible names`,
+        status: 'NOT_TESTED',
+        action: 'none',
+        category: 'accessibility',
+        reason: statusReason('NOT_TESTED', 'no locator available for accessible-name check'),
+      });
+    }
   }
 
   if (missingName.length > 0) {
