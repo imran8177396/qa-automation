@@ -72,7 +72,9 @@ const STATE_CHANGING_BUTTON_KINDS = new Set<ElementKind>([
 ]);
 
 export function resolveKindForApplicability(element: UiElementRecord): ElementKind {
-  if (element.elementKind) return element.elementKind;
+  // submit-button is re-verified from current signals; the stored kind may be stale when
+  // isSubmit was corrected after initial scanning without re-classifying elementKind.
+  if (element.elementKind && element.elementKind !== 'submit-button') return element.elementKind;
   return classifyElementKind({
     tag: element.tag,
     inputType: element.inputType,
