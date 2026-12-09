@@ -295,7 +295,7 @@
     "enabled": true,
     "browsers": ["chromium", "firefox", "webkit"],
     "headless": true,
-    "workers": 2,
+    "workers": 4,
     "testIdAttribute": "data-test"
   },
   "jmeter": {
