@@ -1,7 +1,15 @@
 import { loadConfig } from '../lib/load-config';
 import { loadRuntimeEnv } from '../lib/load-runtime-env';
 import { persistCliWebsiteUrl, readLastTargetUrl } from '../lib/last-target';
-import { readExistingSeedUrl, resolveOrchestratorUrl } from '../orchestrator/resolve-url';
+import { describeInvalidWebsiteUrl, readExistingSeedUrl, resolveOrchestratorUrl } from '../orchestrator/resolve-url';
+
+/** Throw before any crawl when the target is malformed (e.g. "https://https://site/"). */
+function assertUsableWebsiteUrl(url: string): void {
+  const reason = describeInvalidWebsiteUrl(url);
+  if (reason) {
+    throw new Error(`${reason}\nNothing was crawled. Example: npm run discover -- --url "https://your-site.com/"`);
+  }
+}
 
 export function resolveDiscoverUrl(
   argv = process.argv.slice(2),
@@ -32,6 +40,7 @@ export function resolveDiscoverUrl(
   const cliUrl = urlFromFlag || positional;
 
   if (cliUrl) {
+    assertUsableWebsiteUrl(cliUrl);
     return { url: cliUrl, maxPages, cliUrl };
   }
 
@@ -52,6 +61,8 @@ export function resolveDiscoverUrl(
       'Usage: npm run discover -- <url> [--url=<url>] [--max-pages=N] (or set urls.website in qa.config.json)'
     );
   }
+  // Env vars or a stale discovery seed can still carry a malformed target.
+  assertUsableWebsiteUrl(url);
   return { url, maxPages };
 }
 

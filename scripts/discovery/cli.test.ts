@@ -32,3 +32,25 @@ test('resolveDiscoverUrl() uses last-target when no CLI URL is given', () => {
   assert.equal(result.cliUrl, undefined);
   assert.equal(result.maxPages, 3);
 });
+
+test('resolveDiscoverUrl() rejects a doubled-scheme CLI URL before any crawl', () => {
+  for (const argv of [
+    ['https://https://cyberify.co//'],
+    ['--url=https://https://cyberify.co//'],
+    ['--url', 'https://https://cyberify.co//'],
+  ]) {
+    assert.throws(() => resolveDiscoverUrl(argv), /host reads as "https".*Did you mean https:\/\/cyberify\.co\/ \?/s);
+  }
+});
+
+test('resolveDiscoverUrl() rejects a malformed stale seed when no CLI URL is given', () => {
+  assert.throws(
+    () =>
+      resolveDiscoverUrl(['--max-pages=3'], {
+        lastTargetUrl: null,
+        envUrl: null,
+        existingSeed: 'https://https/cyberify.co/',
+      }),
+    /host reads as "https"/
+  );
+});
