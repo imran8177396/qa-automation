@@ -58,35 +58,85 @@ function processAlive(pid: number): boolean {
 }
 
 /**
+ * POSIX only: every descendant pid of `rootPid`, from one `ps` snapshot.
+ * Stage children are not spawned `detached` (so terminal Ctrl+C still reaches them),
+ * which means they are not process-group leaders and `kill(-pid)` cannot reach a
+ * grandchild. The tree must be read before signalling: once a parent exits, its
+ * children are re-parented and no longer appear under `rootPid`.
+ */
+function listDescendantPids(rootPid: number): number[] {
+  const snapshot = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' });
+  if (snapshot.status !== 0 || !snapshot.stdout) return [];
+  const childrenOf = new Map<number, number[]>();
+  for (const line of snapshot.stdout.split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    if (!Number.isInteger(pid) || !Number.isInteger(ppid) || pid <= 0) continue;
+    const siblings = childrenOf.get(ppid) ?? [];
+    siblings.push(pid);
+    childrenOf.set(ppid, siblings);
+  }
+  const descendants: number[] = [];
+  const seen = new Set<number>([rootPid]);
+  const queue = [rootPid];
+  while (queue.length > 0) {
+    const parent = queue.shift() as number;
+    for (const child of childrenOf.get(parent) ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      descendants.push(child);
+      queue.push(child);
+    }
+  }
+  return descendants;
+}
+
+/** POSIX: signal the group (when `pid` leads one) and every listed pid. True when at least one pid was signalled. */
+function signalPosixTree(pid: number, pids: Iterable<number>, signal: NodeJS.Signals): boolean {
+  let delivered = false;
+  try {
+    process.kill(-pid, signal);
+    delivered = true;
+  } catch {
+    // Not a group leader (the normal case for stage children); signal pids one by one below.
+  }
+  for (const target of pids) {
+    try {
+      process.kill(target, signal);
+      delivered = true;
+    } catch {
+      // Already exited.
+    }
+  }
+  return delivered;
+}
+
+/**
  * Stop a stage the polite way first (so it can finish a write), then force it after `graceMs`.
- * POSIX: SIGTERM to the group. Windows: taskkill without /F (a console child usually ignores it, which is why the
- * force step follows).
+ * POSIX: SIGTERM to the child and every descendant. Windows: taskkill without /F (a console child usually ignores
+ * it, which is why the force step follows).
  */
 export async function stopProcessTree(pid: number, graceMs: number): Promise<void> {
   if (!Number.isFinite(pid) || pid <= 0) return;
+  let tree: number[] = [pid];
   if (process.platform === 'win32') {
     spawnSync('taskkill', ['/pid', String(pid), '/T'], { stdio: 'ignore', windowsHide: true });
   } else {
-    try {
-      process.kill(-pid, 'SIGTERM');
-    } catch {
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {
-        return;
-      }
-    }
+    tree = [pid, ...listDescendantPids(pid)];
+    if (!signalPosixTree(pid, tree, 'SIGTERM')) return;
   }
   const deadline = Date.now() + graceMs;
   while (Date.now() < deadline) {
-    if (!processAlive(pid)) return;
+    if (!tree.some(processAlive)) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  killProcessTree(pid);
+  killProcessTree(pid, tree);
 }
 
-/** Kill a child and its descendants so a hung Playwright teardown cannot block qa:all. */
-export function killProcessTree(pid: number): void {
+/**
+ * Kill a child and its descendants so a hung Playwright teardown cannot block qa:all.
+ * `knownPids` (POSIX) adds descendants recorded earlier that may since have been re-parented.
+ */
+export function killProcessTree(pid: number, knownPids: number[] = []): void {
   if (!Number.isFinite(pid) || pid <= 0) return;
   if (process.platform === 'win32') {
     spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], {
@@ -95,15 +145,7 @@ export function killProcessTree(pid: number): void {
     });
     return;
   }
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // Process may already have exited.
-    }
-  }
+  signalPosixTree(pid, new Set([pid, ...knownPids, ...listDescendantPids(pid)]), 'SIGKILL');
 }
 
 /** Plan/prerequisite skips prefix BLOCKED or REQUIRES_CONFIGURATION so the status is not a silent NOT_EXECUTED. */
