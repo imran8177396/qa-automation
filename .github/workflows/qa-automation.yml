@@ -75,11 +75,13 @@ jobs:
           record QA_API_USERNAME "$QA_API_USERNAME"
           record QA_API_PASSWORD "$QA_API_PASSWORD"
 
-      - name: unit
-        run: npm run test:unit
-
+      # Browsers must exist before unit: several unit tests launch real Chromium
+      # and fail as REQUIRES_CONFIGURATION / BLOCKED when it is missing.
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: unit
+        run: npm run test:unit
 
       - name: Start fixture site
         run: |
