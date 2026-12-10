@@ -263,6 +263,8 @@ jobs:
     env:
       QA_PLAYWRIGHT_BASE_URL: ${FIXTURE_URL}
       QA_WEBSITE_URL: ${FIXTURE_URL}/
+      # PR CI only tests the local fixture site; the fixture profile accepts loopback hosts only.
+      QA_TARGET_PROFILE: fixture
 
     steps:
 ${checkoutNodeCiSteps()}

@@ -72,8 +72,16 @@ export function buildTargetPolicy(input: {
   const config = input.config ?? {};
   const profile = input.profile ?? config.profile ?? 'product';
   const baseHost = hostOf(input.baseUrl);
+  if (profile === 'fixture' && baseHost && !isLoopbackHost(baseHost)) {
+    throw new TargetPolicyError(
+      'base-host',
+      `The fixture profile only targets a loopback host (127.0.0.1, localhost, ::1); base host ${baseHost} is not loopback.`
+    );
+  }
   const configuredHosts = (config.allowedHosts ?? []).map((host) => host.trim().toLowerCase()).filter(Boolean);
-  const allowedHosts = configuredHosts.length > 0 ? configuredHosts : baseHost ? [baseHost] : [];
+  // Fixture runs (CI) hit only the local fixture site; the product allowedHosts never apply to them.
+  const useBaseHostOnly = profile === 'fixture' || configuredHosts.length === 0;
+  const allowedHosts = useBaseHostOnly ? (baseHost ? [baseHost] : []) : configuredHosts;
   if (baseHost && !allowedHosts.includes(baseHost)) {
     throw new TargetPolicyError(
       'base-host',

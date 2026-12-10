@@ -6,7 +6,22 @@ import type { LastTargetRecord } from '../../lib/last-target';
 import { resolveProjectId } from '../platform/project';
 import { buildTargetPolicy } from './policy';
 import { validateTargetCandidates, type TargetCandidate, type TargetPolicyValidation } from './validate';
-import type { TargetPolicy } from './types';
+import type { TargetPolicy, TargetProfile } from './types';
+
+/** Env switch for CI runs against the local fixture site. Only `fixture` is honoured. */
+export const TARGET_PROFILE_ENV = 'QA_TARGET_PROFILE';
+
+/**
+ * Active policy profile: `QA_TARGET_PROFILE=fixture` overrides the config profile;
+ * any other value is ignored so `demo` or a typo cannot be switched on from the environment.
+ * The fixture profile itself only accepts a loopback base URL (see buildTargetPolicy).
+ */
+export function resolveActiveTargetProfile(
+  configProfile: TargetProfile | undefined,
+  envValue: string | undefined = process.env[TARGET_PROFILE_ENV]
+): TargetProfile | undefined {
+  return envValue?.trim().toLowerCase() === 'fixture' ? 'fixture' : configProfile;
+}
 
 function readLastTargetRecord(filePath = PATHS.lastTarget): LastTargetRecord | null {
   return readJsonIfExists<LastTargetRecord>(filePath);
@@ -54,7 +69,7 @@ export function validateActiveTargetPolicy(input?: {
   return validateTargetCandidates({
     projectId,
     environmentName: config.environment?.active ?? 'development',
-    profile: config.targetPolicy?.profile,
+    profile: resolveActiveTargetProfile(config.targetPolicy?.profile),
     config: config.targetPolicy,
     candidates: activeTargetCandidates(input),
   });
@@ -70,7 +85,7 @@ export function activeTargetPolicy(): TargetPolicy | null {
       projectId: resolveProjectId({ env: process.env.QA_PROJECT, config: config.project }),
       environmentName: process.env.QA_ENVIRONMENT?.trim() || config.environment?.active || 'development',
       baseUrl: base,
-      profile: config.targetPolicy?.profile,
+      profile: resolveActiveTargetProfile(config.targetPolicy?.profile),
       config: config.targetPolicy,
     });
   } catch {

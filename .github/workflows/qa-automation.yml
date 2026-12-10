@@ -30,6 +30,8 @@ jobs:
     env:
       QA_PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
       QA_WEBSITE_URL: http://127.0.0.1:4173/
+      # PR CI only tests the local fixture site; the fixture profile accepts loopback hosts only.
+      QA_TARGET_PROFILE: fixture
 
     steps:
       - name: Checkout code
