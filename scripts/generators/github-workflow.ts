@@ -271,10 +271,12 @@ ${typecheckAndSyncSteps()}
 
 ${recordSecretAvailabilityStep()}
 
+      # Browsers must exist before unit: several unit tests launch real Chromium
+      # and fail as REQUIRES_CONFIGURATION / BLOCKED when it is missing.
+${installPlaywrightBrowsersStep()}
+
       - name: unit
         run: npm run test:unit
-
-${installPlaywrightBrowsersStep()}
 
 ${startFixtureStep()}
 
