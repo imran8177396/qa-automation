@@ -1,0 +1,19 @@
+{
+  "description": "Defects the local fixture site contains on purpose. PR CI (QA_TARGET_PROFILE=fixture) passes only when every failing test matches one of these AND every entry is still detected. Never used for a real target; real-site FAIL results are not affected.",
+  "defects": [
+    {
+      "id": "FX-404-missing-page",
+      "description": "index.html links to /missing-page.html, which the fixture server answers with 404.",
+      "evidence": "fixtures/site/index.html:18",
+      "specFile": "discovery-checks.spec.ts",
+      "errorPattern": "/missing-page\\.html returned 404"
+    },
+    {
+      "id": "FX-404-does-not-exist",
+      "description": "broken-link.html links to /does-not-exist.html, which the fixture server answers with 404.",
+      "evidence": "fixtures/site/broken-link.html:11",
+      "specFile": "discovery-checks.spec.ts",
+      "errorPattern": "/does-not-exist\\.html returned 404"
+    }
+  ]
+}

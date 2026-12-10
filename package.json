@@ -11,6 +11,7 @@
     "test:e2e:debug": "tsx scripts/run-playwright-e2e.ts --debug",
     "test:e2e:report": "playwright show-report reports/playwright/e2e/html",
     "test:e2e:cross-browser": "tsx scripts/run-cross-browser.ts",
+    "test:e2e:fixture-ci": "tsx scripts/ci/run-fixture-e2e.ts",
     "test:api": "tsx scripts/run-api.ts",
     "test:integration": "tsx scripts/testing/run-integration-tests.ts",
     "test:contract": "tsx scripts/testing/run-contract-tests.ts",

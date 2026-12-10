@@ -288,8 +288,10 @@ ${startFixtureStep()}
       - name: smoke
         run: npm run test:smoke
 
+      # Fixture site only: npm run test:e2e, then fail on any failure that is not a known
+      # fixture defect (fixtures/site/expected-defects.json) or on a known defect not detected.
       - name: critical E2E
-        run: npm run test:e2e
+        run: npm run test:e2e:fixture-ci
 
       - name: API
         env:
