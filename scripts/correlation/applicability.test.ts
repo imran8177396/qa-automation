@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import {
   evaluateCorrelationApplicability,
   FIXTURE_SELF_CHECK_ID,
@@ -16,6 +16,23 @@ const liveConfig = {
 } as unknown as QaConfig;
 
 describe('correlation applicability', () => {
+  // These cases assert a live (non-fixture) target. CI exports loopback
+  // QA_PLAYWRIGHT_BASE_URL / QA_WEBSITE_URL for its fixture steps, which would
+  // flip them onto the fixture path, so clear both here and restore afterwards.
+  const savedEnv: Record<string, string | undefined> = {};
+  before(() => {
+    for (const key of ['QA_PLAYWRIGHT_BASE_URL', 'QA_WEBSITE_URL']) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+  after(() => {
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
   it('marks Sauce Demo as NOT_APPLICABLE when there is no XHR and no documented pair', () => {
     const result = evaluateCorrelationApplicability(liveConfig, null);
     assert.equal(result.discoveredXhrCount, 0);

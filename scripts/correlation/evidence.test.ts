@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { buildWorkflowEvidenceReport, renderWorkflowFindingsMarkdown } from './evidence';
 import { buildWorkflowExecutionPlan } from './execution-plan';
 import { NO_DISCOVERED_XHR_AND_NO_PAIR } from './applicability';
 import type { QaConfig } from '../types';
 
 describe('correlation evidence', () => {
+  // These cases assert a live (non-fixture) target. CI exports loopback
+  // QA_PLAYWRIGHT_BASE_URL / QA_WEBSITE_URL for its fixture steps, which would
+  // flip them onto the fixture path, so clear both here and restore afterwards.
+  const savedEnv: Record<string, string | undefined> = {};
+  before(() => {
+    for (const key of ['QA_PLAYWRIGHT_BASE_URL', 'QA_WEBSITE_URL']) {
+      savedEnv[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+  after(() => {
+    for (const [key, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
   it('records the explicit N/A reason when correlation is not used', () => {
     const plan = buildWorkflowExecutionPlan(
       { workflows: { correlated: [] } } as unknown as QaConfig,
