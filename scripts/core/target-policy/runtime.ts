@@ -18,9 +18,9 @@ export const TARGET_PROFILE_ENV = 'QA_TARGET_PROFILE';
  */
 export function resolveActiveTargetProfile(
   configProfile: TargetProfile | undefined,
-  envValue: string | undefined = process.env[TARGET_PROFILE_ENV]
+  env: NodeJS.ProcessEnv = process.env
 ): TargetProfile | undefined {
-  return envValue?.trim().toLowerCase() === 'fixture' ? 'fixture' : configProfile;
+  return env[TARGET_PROFILE_ENV]?.trim().toLowerCase() === 'fixture' ? 'fixture' : configProfile;
 }
 
 function readLastTargetRecord(filePath = PATHS.lastTarget): LastTargetRecord | null {

@@ -51,16 +51,19 @@ describe('fixture target profile', () => {
 });
 
 describe('resolveActiveTargetProfile (QA_TARGET_PROFILE)', () => {
+  // An explicit env object keeps these cases independent of the runner's own QA_TARGET_PROFILE (CI sets fixture).
+  const env = (value?: string): NodeJS.ProcessEnv => (value === undefined ? {} : { QA_TARGET_PROFILE: value });
+
   it('switches to fixture only for the value fixture', () => {
-    assert.equal(resolveActiveTargetProfile('product', 'fixture'), 'fixture');
-    assert.equal(resolveActiveTargetProfile('product', ' FIXTURE '), 'fixture');
-    assert.equal(resolveActiveTargetProfile(undefined, 'fixture'), 'fixture');
+    assert.equal(resolveActiveTargetProfile('product', env('fixture')), 'fixture');
+    assert.equal(resolveActiveTargetProfile('product', env(' FIXTURE ')), 'fixture');
+    assert.equal(resolveActiveTargetProfile(undefined, env('fixture')), 'fixture');
   });
 
   it('ignores any other value and keeps the config profile', () => {
     for (const value of [undefined, '', 'demo', 'product', 'fixtures']) {
-      assert.equal(resolveActiveTargetProfile('product', value), 'product');
+      assert.equal(resolveActiveTargetProfile('product', env(value)), 'product');
     }
-    assert.equal(resolveActiveTargetProfile(undefined, 'demo'), undefined);
+    assert.equal(resolveActiveTargetProfile(undefined, env('demo')), undefined);
   });
 });
