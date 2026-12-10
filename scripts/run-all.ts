@@ -8,6 +8,7 @@ import { ensureLoopbackFixtureForUrl } from './lib/ensure-loopback-fixture';
 import { collectResults, writeOrchestratorArtifacts } from './orchestrator/collect';
 import { executionGate, isExecutionStage } from './orchestrator/ordering';
 import {
+  describeInvalidWebsiteUrl,
   parseOrchestratorCli,
   isLoopbackUrl,
   readExistingSeedUrl,
@@ -282,6 +283,12 @@ async function main(): Promise<void> {
   applyQaRuntimeEnv(process.env);
   const startedAt = new Date();
   const { url: cliUrl, failFast, keepArtifacts, extraArgs, fast } = parseOrchestratorCli();
+  // Reject a malformed --url before it is persisted or previous artifacts are cleaned.
+  const invalidCliUrl = cliUrl ? describeInvalidWebsiteUrl(cliUrl) : null;
+  if (invalidCliUrl) {
+    logError(`${invalidCliUrl}\nqa:all did not start. Example: npm run qa:all -- --url "https://your-site.com/"`);
+    process.exit(1);
+  }
   syncFastModeEnv(fast, process.env);
   if (fast) {
     logWarn('QUICK CHECK (--fast) — not a full run. Chromium only. Firefox and WebKit are NOT_TESTED. Retest is NOT_TESTED.');
@@ -365,6 +372,12 @@ async function main(): Promise<void> {
     playwrightBaseUrl: config.playwright.baseURL,
     existingSeed: readExistingSeedUrl(),
   });
+  // Env vars or a stale discovery seed can still carry a malformed target; stop before any stage runs.
+  const invalidResolvedUrl = url ? describeInvalidWebsiteUrl(url) : null;
+  if (invalidResolvedUrl) {
+    logError(`${invalidResolvedUrl}\nqa:all stopped before running stages. Pass a valid --url "https://your-site.com/".`);
+    process.exit(1);
+  }
 
   let fixtureClose: (() => Promise<void>) | null = null;
   let effectiveUrl = url;

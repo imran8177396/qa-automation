@@ -1,4 +1,4 @@
-import { isLoopbackHost } from '../orchestrator/resolve-url';
+import { describeInvalidWebsiteUrl, isLoopbackHost } from '../orchestrator/resolve-url';
 import { readJsonIfExists, writeJson } from '../discovery/write-json';
 import { PATHS } from './paths';
 
@@ -54,6 +54,8 @@ export function parsePersistableWebsiteUrl(
     return null;
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  // A doubled scheme ("https://https://host") parses with host "https"; never persist or reuse it.
+  if (describeInvalidWebsiteUrl(trimmed)) return null;
   if (!options?.allowLoopback && isLoopbackHost(parsed.hostname)) return null;
   // A pasted "https://host//" is the same page as "https://host/"; keep one slash so reports and joins stay clean.
   const collapsedPath = parsed.pathname.replaceAll(/\/{2,}/g, '/');

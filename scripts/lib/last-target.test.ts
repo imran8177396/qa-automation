@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { PATHS } from './paths';
 import { CLEAN_ALLOWLIST_RELATIVE, isAllowlistedCleanTarget, listCleanAllowlistTargets } from './clean-test-data';
-import { resolveOrchestratorUrl, stripWebsiteTargetArgs } from '../orchestrator/resolve-url';
+import { describeInvalidWebsiteUrl, resolveOrchestratorUrl, stripWebsiteTargetArgs } from '../orchestrator/resolve-url';
 import {
   parsePersistableWebsiteUrl,
   persistCliWebsiteUrl,
@@ -49,6 +49,56 @@ describe('parsePersistableWebsiteUrl', () => {
       parsePersistableWebsiteUrl('http://127.0.0.1:4173/', { allowLoopback: true }),
       'http://127.0.0.1:4173/'
     );
+  });
+});
+
+describe('describeInvalidWebsiteUrl', () => {
+  it('accepts usable http(s) targets, including loopback and query strings', () => {
+    assert.equal(describeInvalidWebsiteUrl('https://cyberify.co/'), null);
+    assert.equal(describeInvalidWebsiteUrl('http://www.example.test/app'), null);
+    assert.equal(describeInvalidWebsiteUrl('http://127.0.0.1:4173/'), null);
+    assert.equal(describeInvalidWebsiteUrl('http://localhost:4173/'), null);
+    assert.equal(describeInvalidWebsiteUrl('https://example.test/?next=https://other.test/'), null);
+  });
+
+  it('rejects a doubled scheme and suggests the corrected URL', () => {
+    const reason = describeInvalidWebsiteUrl('https://https://cyberify.co//');
+    assert.ok(reason);
+    assert.match(reason, /host reads as "https"/);
+    assert.match(reason, /Did you mean https:\/\/cyberify\.co\/ \?/);
+
+    const httpFirst = describeInvalidWebsiteUrl('http://https://www.example.test/');
+    assert.ok(httpFirst);
+    assert.match(httpFirst, /Did you mean https:\/\/www\.example\.test\/ \?/);
+
+    assert.ok(describeInvalidWebsiteUrl('https://https/cyberify.co/'));
+  });
+
+  it('rejects empty, non-URL, non-http(s), and pasted-twice values', () => {
+    assert.ok(describeInvalidWebsiteUrl(''));
+    assert.ok(describeInvalidWebsiteUrl('not-a-url'));
+    assert.ok(describeInvalidWebsiteUrl('ftp://example.test/'));
+    assert.ok(describeInvalidWebsiteUrl('https://example.test/https://example.test/'));
+  });
+});
+
+describe('doubled-scheme targets are never persisted or reused', () => {
+  it('parsePersistableWebsiteUrl returns null for a doubled scheme', () => {
+    assert.equal(parsePersistableWebsiteUrl('https://https://cyberify.co//'), null);
+    assert.equal(parsePersistableWebsiteUrl('https://https://cyberify.co//', { allowLoopback: true }), null);
+  });
+
+  it('persistCliWebsiteUrl does not overwrite the file, and a stored bad value reads as null', () => {
+    const filePath = tmpFile('doubled-scheme');
+    assert.equal(persistCliWebsiteUrl('https://https://cyberify.co//', { filePath }), null);
+    assert.equal(fs.existsSync(filePath), false);
+
+    fs.writeFileSync(
+      filePath,
+      JSON.stringify({ websiteUrl: 'https://https/cyberify.co/', updatedAt: '2026-12-09T17:35:18.352Z', source: 'cli-url' }),
+      'utf8'
+    );
+    assert.equal(readLastTargetUrl(filePath), null);
   });
 });
 

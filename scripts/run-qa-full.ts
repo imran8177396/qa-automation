@@ -18,6 +18,7 @@ import { applyQaRuntimeEnv } from './lib/runtime-env';
 import { ensurePlaywrightBrowsersInstalled } from './lib/ensure-playwright-browsers';
 import { resolveNpmCommand, runCommand } from './lib/run-command';
 import {
+  describeInvalidWebsiteUrl,
   parseOrchestratorCli,
   readExistingSeedUrl,
   resolveOrchestratorUrl,
@@ -256,6 +257,12 @@ export async function runQaFull(argv: string[] = process.argv.slice(2)): Promise
         'Or set QA_WEBSITE_URL / QA_PLAYWRIGHT_BASE_URL, or reuse a previous last-target after one successful --url run.\n' +
         'This framework never invents a demo URL.'
     );
+    return 1;
+  }
+  const invalidUrl = describeInvalidWebsiteUrl(url);
+  if (invalidUrl) {
+    // Stop before qa:all and the report layer so previous reports are not rebuilt for a bad target.
+    logError(`${invalidUrl}\nNo stage was run. Example:\n  run-qa.cmd https://your-site.com/`);
     return 1;
   }
   logStep(`Target: ${url}`);

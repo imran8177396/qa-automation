@@ -79,6 +79,63 @@ export function isLoopbackHost(hostname: string): boolean {
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
 }
 
+/**
+ * Corrected form of a URL whose scheme was typed more than once
+ * (`https://https://site.test//` → `https://site.test/`). Null when the value
+ * has no repeated scheme or the corrected value is still not a usable URL.
+ */
+function suggestRepeatedSchemeFix(value: string): string | null {
+  const schemes: string[] = [];
+  let rest = value;
+  for (;;) {
+    const match = /^(https?):\/*/i.exec(rest);
+    if (!match) break;
+    schemes.push(match[1].toLowerCase());
+    rest = rest.slice(match[0].length);
+  }
+  if (schemes.length < 2) return null;
+  const scheme = schemes[schemes.length - 1];
+  while (rest.endsWith('//')) rest = rest.slice(0, -1);
+  if (!rest) return null;
+  const candidate = `${scheme}://${rest}`;
+  try {
+    const host = new URL(candidate).hostname.toLowerCase();
+    if (!host || host === 'http' || host === 'https') return null;
+  } catch {
+    return null;
+  }
+  return candidate;
+}
+
+/**
+ * Why a website target cannot be tested, or null when it is a usable http(s) URL.
+ * Catches the doubled-scheme paste (`https://https://site.test//`) that parses
+ * as host `https` and sends every stage to a site that does not exist.
+ */
+export function describeInvalidWebsiteUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Website URL is empty.';
+  const suggestion = suggestRepeatedSchemeFix(trimmed);
+  const hint = suggestion ? ` Did you mean ${suggestion} ?` : '';
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return `Website URL "${trimmed}" is not a valid URL.${hint}`;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return `Website URL "${trimmed}" must start with http:// or https://.${hint}`;
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'http' || host === 'https') {
+    return `Website URL "${trimmed}" has the scheme written more than once, so its host reads as "${host}".${hint}`;
+  }
+  if (parsed.pathname.includes('://')) {
+    return `Website URL "${trimmed}" contains a second "://" in its path; the URL looks pasted twice.${hint}`;
+  }
+  return null;
+}
+
 export function isLoopbackUrl(value: string): boolean {
   try {
     return isLoopbackHost(new URL(value).hostname);
