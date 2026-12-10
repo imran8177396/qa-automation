@@ -415,3 +415,78 @@ test('buildWorkflowCases() never plans a request to a state-changing destination
   assert.equal(happy!.status, 'PLANNED');
   assert.equal(new URL(happy!.expect!.href!).pathname, '/danger.html');
 });
+
+function recoveryFor(elements: UiElementRecord[]) {
+  const results = buildWorkflowCases({
+    navigation: [edge('/a', '/b'), edge('/b', '/c')],
+    pages: [page('/a'), page('/b'), page('/c')],
+    elements,
+    seedUrl: `${HOST}/`,
+  });
+  return results[0]!.plans.find((p) => p.subcaseId === 'workflow-recovery');
+}
+
+test('recovery back-link is a PLANNED navigation to the link destination, on the screen that has it', () => {
+  const recovery = recoveryFor([
+    element({ page: `${HOST}/c`, elementId: 'UI-BACK', elementType: 'link', accessibleName: 'Home', href: '/a', locator: 'a[href="/a"]' }),
+  ]);
+  assert.equal(recovery?.status, 'PLANNED');
+  assert.equal(recovery?.kind, 'navigation');
+  assert.equal(recovery?.targetUrl, `${HOST}/c`);
+  assert.equal(recovery?.expect?.href, `${HOST}/a`);
+});
+
+test('recovery Cancel button without href is a PLANNED visibility check on its locator, never a click', () => {
+  const recovery = recoveryFor([
+    element({ page: `${HOST}/c`, elementId: 'UI-CANCEL', elementType: 'button', accessibleName: 'Cancel', locator: 'text=Cancel' }),
+  ]);
+  assert.equal(recovery?.status, 'PLANNED');
+  assert.equal(recovery?.kind, 'visibility');
+  assert.equal(recovery?.action, 'observe');
+  assert.equal(recovery?.targetUrl, `${HOST}/c`);
+  assert.equal(recovery?.expect?.locator, 'text=Cancel');
+  assert.equal(recovery?.expect?.href, undefined);
+});
+
+test('recovery control with neither href nor locator is NOT_TESTED, not a PLANNED row without an href', () => {
+  const recovery = recoveryFor([
+    element({ page: `${HOST}/c`, elementId: 'UI-BACKBTN', elementType: 'button', accessibleName: 'Back', locator: '', locatorCandidates: [] }),
+  ]);
+  assert.equal(recovery?.status, 'NOT_TESTED');
+  assert.match(recovery?.reason ?? '', /without a link destination or locator/);
+});
+
+test('a state-changing recovery link (?action=cancel) is NOT_TESTED and never requested', () => {
+  const recovery = recoveryFor([
+    element({ page: `${HOST}/c`, elementId: 'UI-CANCEL-LINK', elementType: 'link', accessibleName: 'Cancel order', href: '/orders?action=cancel&id=7', locator: 'text=Cancel order' }),
+  ]);
+  assert.equal(recovery?.status, 'NOT_TESTED');
+  assert.match(recovery?.reason ?? '', /state-changing/);
+  assert.equal(recovery?.expect?.href, undefined);
+});
+
+test('no PLANNED navigation workflow row lacks an href (the spec cannot execute one)', () => {
+  const inputs: UiElementRecord[][] = [
+    [],
+    [element({ page: `${HOST}/c`, elementType: 'link', accessibleName: 'Back', href: '/b', locator: 'text=Back' })],
+    [element({ page: `${HOST}/b`, elementType: 'button', accessibleName: 'Cancel', locator: 'text=Cancel' })],
+    [element({ page: `${HOST}/c`, elementType: 'button', accessibleName: 'Back', locator: '' })],
+  ];
+  for (const elements of inputs) {
+    const results = buildWorkflowCases({
+      navigation: [edge('/a', '/b'), edge('/b', '/c')],
+      pages: [page('/a'), page('/b'), page('/c')],
+      elements,
+      seedUrl: `${HOST}/`,
+    });
+    for (const plan of results.flatMap((r) => r.plans)) {
+      if (plan.status === 'PLANNED' && plan.kind === 'navigation') {
+        assert.ok(plan.expect?.href, `${plan.workflowId} ${plan.subcaseId} is PLANNED navigation without an href`);
+      }
+      if (plan.status === 'PLANNED' && plan.kind === 'visibility') {
+        assert.ok(plan.expect?.locator, `${plan.workflowId} ${plan.subcaseId} is PLANNED visibility without a locator`);
+      }
+    }
+  }
+});
+

@@ -409,46 +409,112 @@ function pathOfUrl(url: string): string {
  * Recovery: cancel/back accessible name, or a link whose path matches a previous chain step.
  * Observation only — never clicks.
  */
-export function findRecoveryEvidence(
-  urls: string[],
-  elements: UiElementRecord[]
-): { found: true; note: string } | { found: false } {
+export type RecoveryEvidence =
+  | {
+      found: true;
+      note: string;
+      /** Screen the control was discovered on. */
+      onUrl: string;
+      /** Absolute destination when the control is a link. */
+      href?: string;
+      /** Locator when the scan recorded one. */
+      locator?: string;
+    }
+  | { found: false };
+
+const RECOVERY_NOTE = 'recovery control or back-link was discovered';
+
+function isLinkElement(el: UiElementRecord): boolean {
+  return el.elementType === 'link' || el.elementType === 'navigation' || el.elementKind === 'link';
+}
+
+function absoluteHref(el: UiElementRecord, url: string): string | undefined {
+  const href = (el.href ?? '').trim();
+  if (!href || !isLinkElement(el)) return undefined;
+  try {
+    return new URL(href, url).href;
+  } catch {
+    return undefined;
+  }
+}
+
+export function findRecoveryEvidence(urls: string[], elements: UiElementRecord[]): RecoveryEvidence {
   const priorPaths = new Set(urls.slice(0, -1).map(pathOfUrl));
 
   for (const url of urls) {
     for (const el of elementsOnUrl(url, elements)) {
+      const absolute = absoluteHref(el, url);
+      const locator = el.locator?.trim() || undefined;
       const name = (el.accessibleName ?? el.label ?? '').trim();
       if (name && RECOVERY_NAME.test(name)) {
-        return {
-          found: true,
-          note: 'recovery control or back-link was discovered',
-        };
+        return { found: true, note: RECOVERY_NOTE, onUrl: url, href: absolute, locator };
       }
-      const href = (el.href ?? '').trim();
-      if (!href) continue;
-      if (el.elementType !== 'link' && el.elementType !== 'navigation' && el.elementKind !== 'link') {
-        continue;
-      }
-      try {
-        const absolute = new URL(href, url).href;
-        if (priorPaths.has(pathOfUrl(absolute))) {
-          return {
-            found: true,
-            note: 'recovery control or back-link was discovered',
-          };
-        }
-      } catch {
-        // ignore unresolvable href
+      if (absolute && priorPaths.has(pathOfUrl(absolute))) {
+        return { found: true, note: RECOVERY_NOTE, onUrl: url, href: absolute, locator };
       }
     }
   }
   return { found: false };
 }
 
+/**
+ * Executable recovery row: a back-link's destination is observed (navigation), a control with only a
+ * locator is checked for visibility. Never clicks. A state-changing destination or a control with
+ * nothing to observe is NOT_TESTED, so no PLANNED row reaches the spec without an href or locator.
+ */
+function recoveryPlan(
+  chain: WorkflowChain,
+  list: string,
+  recovery: Extract<RecoveryEvidence, { found: true }>,
+  safety: SafetyConfigResolved
+): WorkflowSubcasePlan {
+  const base = {
+    subcaseId: 'workflow-recovery' as const,
+    workflowId: chain.workflowId,
+    title: `${chain.workflowId} recovery path — ${list}`,
+    targetUrl: recovery.onUrl,
+  };
+  if (recovery.href) {
+    if (isStateChangingHref(recovery.href, recovery.onUrl, safety)) {
+      return {
+        ...base,
+        kind: 'navigation',
+        status: 'NOT_TESTED',
+        action: 'none',
+        reason: 'NOT_TESTED: recovery link destination is classified as state-changing — GET/click not authorized',
+      };
+    }
+    return {
+      ...base,
+      kind: 'navigation',
+      status: 'PLANNED',
+      action: 'observe',
+      expect: { note: recovery.note, href: recovery.href },
+    };
+  }
+  if (recovery.locator) {
+    return {
+      ...base,
+      kind: 'visibility',
+      status: 'PLANNED',
+      action: 'observe',
+      expect: { note: recovery.note, locator: recovery.locator },
+    };
+  }
+  return {
+    ...base,
+    kind: 'navigation',
+    status: 'NOT_TESTED',
+    action: 'none',
+    reason: 'NOT_TESTED: recovery control was discovered without a link destination or locator to observe',
+  };
+}
+
 function plansForChain(
   chain: WorkflowChain,
   pages: PageMapEntry[],
-  elements: UiElementRecord[]
+  elements: UiElementRecord[],
+  safety: SafetyConfigResolved
 ): WorkflowSubcasePlan[] {
   const { workflowId, urls, edgeIds, alternativeUrls } = chain;
   const startUrl = urls[0]!;
@@ -533,17 +599,7 @@ function plansForChain(
 
   const recovery = findRecoveryEvidence(urls, elements);
   if (recovery.found) {
-    plans.push({
-      subcaseId: 'workflow-recovery',
-      workflowId,
-      kind: 'navigation',
-      title: `${workflowId} recovery path — ${list}`,
-      targetUrl: startUrl,
-      status: 'PLANNED',
-      action: 'observe',
-      reason: undefined,
-      expect: { note: recovery.note },
-    });
+    plans.push(recoveryPlan(chain, list, recovery, safety));
   } else {
     plans.push({
       subcaseId: 'workflow-recovery',
@@ -568,7 +624,8 @@ function plansForChain(
 export function buildWorkflowCases(input: BuildWorkflowCasesInput): WorkflowCaseResult[] {
   const { navigation, pages, seedUrl } = input;
   const elements = input.elements ?? [];
-  const edges = withoutStateChangingEdges(collectWorkflowEdges(navigation), input.safety ?? resolveSafetyConfig());
+  const safety = input.safety ?? resolveSafetyConfig();
+  const edges = withoutStateChangingEdges(collectWorkflowEdges(navigation), safety);
 
   if (edges.length === 0) {
     return [
@@ -597,6 +654,6 @@ export function buildWorkflowCases(input: BuildWorkflowCasesInput): WorkflowCase
   return chains.map((chain) => ({
     workflowId: chain.workflowId,
     chain,
-    plans: plansForChain(chain, pages, elements),
+    plans: plansForChain(chain, pages, elements, safety),
   }));
 }
