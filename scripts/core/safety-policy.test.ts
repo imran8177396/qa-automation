@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { authorize, classify, resolveSafetyConfig } from './safety-policy';
+import { authorize, classify, isStateChangingHref, resolveSafetyConfig } from './safety-policy';
 
 test('authorize() denies submit-form regardless of classification', () => {
   assert.equal(authorize({ kind: 'submit-form' }), false);
@@ -84,4 +84,19 @@ test('classify() does not downgrade when only the url or only the selector match
     classify({ text: 'Delete account', pageUrl: '/account', selector: '#other-btn' }, config),
     'destructive'
   );
+});
+
+test('isStateChangingHref() flags action queries and danger keywords in a URL, not plain links', () => {
+  const safety = resolveSafetyConfig();
+  assert.equal(isStateChangingHref('/delete-account?action=delete&id=42', 'http://app.test/danger.html', safety), true);
+  assert.equal(isStateChangingHref('http://app.test/items?do=remove&id=1', undefined, safety), true);
+  assert.equal(isStateChangingHref('http://app.test/logout', undefined, safety), true);
+  assert.equal(isStateChangingHref('http://app.test/about.html', undefined, safety), false);
+  assert.equal(isStateChangingHref('', undefined, safety), false);
+  assert.equal(isStateChangingHref(undefined, undefined, safety), false);
+});
+
+test('isStateChangingHref() keeps the action-query check when safety labeling is disabled', () => {
+  const disabled = resolveSafetyConfig({ enabled: false });
+  assert.equal(isStateChangingHref('/delete-account?action=delete&id=42', undefined, disabled), true);
 });

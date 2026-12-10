@@ -386,3 +386,32 @@ test('stableEdgeId is deterministic for the same URLs', () => {
   assert.equal(a, b);
   assert.match(a, /^EDGE:/);
 });
+
+test('buildWorkflowCases() never plans a request to a state-changing destination (fixture danger.html link)', () => {
+  // Chains are multi-step (2+ edges); single edges are the per-edge planner's job.
+  const navigation = [
+    edge('/', '/about.html'),
+    edge('/about.html', '/danger.html'),
+    edge('/danger.html', '/delete-account?action=delete&id=42'),
+    edge('/danger.html', '/logout'),
+  ];
+  const results = buildWorkflowCases({
+    navigation,
+    pages: [page('/'), page('/about.html'), page('/danger.html')],
+    seedUrl: `${HOST}/`,
+  });
+
+  const touched = results.flatMap((result) => [
+    ...(result.chain?.urls ?? []),
+    ...result.plans.flatMap((plan) => [plan.targetUrl, plan.expect?.href ?? '']),
+  ]);
+  assert.ok(touched.length > 0);
+  for (const url of touched) {
+    assert.doesNotMatch(url, /delete-account|action=delete|\/logout/, `state-changing URL reached a workflow plan: ${url}`);
+  }
+  // The safe part of the path is still planned.
+  const happy = results.flatMap((r) => r.plans).find((p) => p.subcaseId === 'workflow-happy');
+  assert.ok(happy);
+  assert.equal(happy!.status, 'PLANNED');
+  assert.equal(new URL(happy!.expect!.href!).pathname, '/danger.html');
+});

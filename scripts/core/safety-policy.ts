@@ -226,6 +226,26 @@ export function classify(candidate: ClassifiableCandidate, config: SafetyConfigR
   return 'safe';
 }
 
+/** GET query that performs an action (`?action=delete`, `&do=remove`, …). Same pattern classify() flags. */
+const STATE_CHANGING_QUERY = /[?&](action|do|cmd)=(delete|remove|cancel|deactivate)/i;
+
+/**
+ * True when requesting `href` could change state: classify() labels it destructive (danger keyword in
+ * the URL, or an action query) or the query matches STATE_CHANGING_QUERY. URL-only — for places that
+ * hold a destination but no element (workflow chains, the generated spec's pre-request guard).
+ * safety.enabled=false does not disable the query check: a `?action=delete` GET is never requested.
+ */
+export function isStateChangingHref(
+  href: string | null | undefined,
+  pageUrl: string | undefined,
+  config: SafetyConfigResolved
+): boolean {
+  const value = (href ?? '').trim();
+  if (!value) return false;
+  if (STATE_CHANGING_QUERY.test(value)) return true;
+  return classify({ href: value, pageUrl }, config) === 'destructive';
+}
+
 export interface AuthorizableAction {
   kind: 'click-link' | 'click-button' | 'submit-form' | 'fill-field';
   isSubmitControl?: boolean;

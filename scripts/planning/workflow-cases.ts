@@ -6,6 +6,7 @@
  * Never marks an unobserved path PASS.
  */
 
+import { isStateChangingHref, resolveSafetyConfig, type SafetyConfigResolved } from '../core/safety-policy';
 import { canonicalScreenUrl } from '../discovery/screens';
 import type { NavigationEntry, PageMapEntry } from '../discovery/page-map';
 import type { UiElementRecord } from '../discovery/ui-scan';
@@ -81,6 +82,19 @@ export interface BuildWorkflowCasesInput {
   pages: PageMapEntry[];
   elements?: UiElementRecord[];
   seedUrl: string;
+  /** Safety config for the state-changing edge filter. Defaults to resolveSafetyConfig(). */
+  safety?: SafetyConfigResolved;
+}
+
+/**
+ * Drop edges whose source or destination could change state (`/delete-account?action=delete`,
+ * a logout URL, …) so no workflow chain ever requests them. The per-edge planner in
+ * scenario-inventory already records each such edge as NOT_TESTED (safety); chains simply avoid it.
+ */
+export function withoutStateChangingEdges(edges: WorkflowEdge[], safety: SafetyConfigResolved): WorkflowEdge[] {
+  return edges.filter(
+    (edge) => !isStateChangingHref(edge.to, edge.from, safety) && !isStateChangingHref(edge.from, edge.from, safety)
+  );
 }
 
 function formatWorkflowId(index: number): string {
@@ -554,7 +568,7 @@ function plansForChain(
 export function buildWorkflowCases(input: BuildWorkflowCasesInput): WorkflowCaseResult[] {
   const { navigation, pages, seedUrl } = input;
   const elements = input.elements ?? [];
-  const edges = collectWorkflowEdges(navigation);
+  const edges = withoutStateChangingEdges(collectWorkflowEdges(navigation), input.safety ?? resolveSafetyConfig());
 
   if (edges.length === 0) {
     return [

@@ -811,6 +811,7 @@ export function buildScenarioInventory(
     pages: pageMap.pages,
     elements: ui.elements,
     seedUrl: pageMap.seedUrl,
+    safety,
   })) {
     for (const plan of result.plans) {
       push({
