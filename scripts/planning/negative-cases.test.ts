@@ -347,3 +347,23 @@ test('no demo hosts in negative fixtures or reasons', () => {
   const blob = JSON.stringify(rows);
   assert.ok(!/saucedemo|the-internet\.herokuapp|demo\.|localhost:3000/i.test(blob));
 });
+
+test('every email negative fixture is invalid under the HTML email rule (what checkValidity() enforces)', () => {
+  // WHATWG "valid e-mail address" rule used by <input type=email>; a TLD is not required.
+  const HTML_VALID_EMAIL =
+    /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+  const emailFixtures = {
+    emailMissingAt: NEGATIVE_FIXTURES.emailMissingAt,
+    emailMissingDomain: NEGATIVE_FIXTURES.emailMissingDomain,
+    emailInvalidDomain: NEGATIVE_FIXTURES.emailInvalidDomain,
+    emailDoubleAt: NEGATIVE_FIXTURES.emailDoubleAt,
+    emailSpaces: NEGATIVE_FIXTURES.emailSpaces,
+    emailMalformed: NEGATIVE_FIXTURES.emailMalformed,
+  };
+  for (const [name, value] of Object.entries(emailFixtures)) {
+    // Browsers strip leading/trailing whitespace from type=email values before validating.
+    assert.ok(!HTML_VALID_EMAIL.test(value.trim()), `${name} (${value}) is a valid HTML email, so checkValidity() would be true`);
+  }
+  // Control: the rule accepts a dotless domain, which is why 'user@invalid' was a false negative fixture.
+  assert.ok(HTML_VALID_EMAIL.test('user@invalid'));
+});

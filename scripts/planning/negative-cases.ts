@@ -20,7 +20,9 @@ import type {
 export const NEGATIVE_FIXTURES = {
   emailMissingAt: 'userexample.com',
   emailMissingDomain: 'user@',
-  emailInvalidDomain: 'user@invalid',
+  // 'user@invalid' is a VALID HTML email (a TLD is not required); a domain label
+  // may not start with a hyphen, so this one is rejected by every browser.
+  emailInvalidDomain: 'user@-invalid.com',
   emailDoubleAt: 'user@@example.com',
   emailSpaces: 'user @example.com',
   emailMalformed: 'user@example.com extra',
