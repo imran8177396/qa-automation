@@ -42,10 +42,23 @@ export class DiscoveredPage extends BasePage {
     await expect(this.page.getByRole('heading').first()).toBeVisible();
   }
 
-  async expectVisible(selector: string): Promise<Locator> {
-    const locator = this.locate(selector);
+  async expectVisible(selector: string, located?: Locator): Promise<Locator> {
+    const locator = located ?? this.locate(selector);
     await expect(locator).toBeVisible();
     return locator;
+  }
+
+  /**
+   * A text= selector can match a heading before the control it names
+   * ("Create user" h1 vs. the "Create user" button). When the planned control is a
+   * button or link and a match with that role exists, use it; otherwise keep the
+   * selector's own first match.
+   */
+  private async narrowToControl(selector: string, control?: string): Promise<Locator | undefined> {
+    if (control !== 'button' && control !== 'link') return undefined;
+    if (this.loginForm.locatorForDiscoverySelector(selector)) return undefined;
+    const narrowed = this.page.locator(selector).and(this.page.getByRole(control)).first();
+    return (await narrowed.count()) > 0 ? narrowed : undefined;
   }
 
   async expectEnabledState(selector: string, enabled: boolean): Promise<void> {
@@ -66,8 +79,8 @@ export class DiscoveredPage extends BasePage {
   }
 
   /** Non-destructive: assert the control can receive keyboard focus (not a WCAG audit). */
-  async expectKeyboardFocusable(selector: string): Promise<void> {
-    const locator = await this.expectVisible(selector);
+  async expectKeyboardFocusable(selector: string, control?: string): Promise<void> {
+    const locator = await this.expectVisible(selector, await this.narrowToControl(selector, control));
     const focusable = await locator.evaluate((el) => {
       const html = el as HTMLElement;
       const input = el as HTMLInputElement;

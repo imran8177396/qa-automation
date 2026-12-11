@@ -146,7 +146,7 @@ for (const check of planned) {
       case 'keyboard-focus': {
         if (!selector) throw new Error(`${check.id} missing locator`);
         await discoveredPage.open(check.targetUrl);
-        await discoveredPage.expectKeyboardFocusable(selector);
+        await discoveredPage.expectKeyboardFocusable(selector, check.expect?.control);
         break;
       }
 

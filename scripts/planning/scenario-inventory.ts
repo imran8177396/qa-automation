@@ -2283,6 +2283,25 @@ function planSecurity(input: {
   });
 }
 
+const INTERACTIVE_ARIA_ROLES = new Set([
+  'button',
+  'link',
+  'checkbox',
+  'radio',
+  'switch',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'slider',
+  'spinbutton',
+  'textbox',
+  'searchbox',
+  'combobox',
+  'treeitem',
+]);
+
 function planAccessibility(input: {
   push: (args: PushArgs) => void;
   label: string;
@@ -2298,7 +2317,9 @@ function planAccessibility(input: {
     (element.accessibleName && element.accessibleName.trim()) ||
       (element.label && element.label.trim())
   );
-  const hasRoleEvidence = /\brole=/i.test(element.evidence ?? '') || Boolean(element.attributes?.role);
+  // Only a real interactive ARIA role makes a non-interactive element a focus target.
+  // The scanner's evidence label ("article / role=article") is a description, not a role.
+  const hasInteractiveRole = INTERACTIVE_ARIA_ROLES.has((element.attributes?.role ?? '').trim().toLowerCase());
 
   if (!gated.ok) {
     push({
@@ -2337,7 +2358,7 @@ function planAccessibility(input: {
     });
   }
 
-  if (element.interactive || hasRoleEvidence) {
+  if (element.interactive || hasInteractiveRole) {
     push({
       kind: 'keyboard-focus',
       scenarioKind: 'accessibility',

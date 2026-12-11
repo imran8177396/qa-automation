@@ -742,3 +742,61 @@ test('submit is never PLANNED as a submit action', () => {
   assert.ok(!rows.some((c) => c.status === 'PLANNED' && c.kind === 'form-submit'));
   assert.ok(!rows.some((c) => String(c.action) === 'submit'));
 });
+
+test('keyboard-focus is planned only for interactive controls or real interactive ARIA roles, never from evidence text', () => {
+  const pageUrl = 'http://app.test/form.html';
+  const checks = buildScenarioInventory(
+    pageMap([page('/form.html')]),
+    ui([
+      element({
+        page: pageUrl,
+        elementId: 'UI-CARD',
+        elementType: 'card',
+        tag: 'article',
+        locator: '#card',
+        accessibleName: 'Plan card',
+        evidence: 'article / role=article',
+        interactive: false,
+      }),
+      element({
+        page: pageUrl,
+        elementId: 'UI-TABLE',
+        elementType: 'table',
+        tag: 'table',
+        locator: '#results',
+        accessibleName: 'Results',
+        evidence: 'table / role=table|grid',
+        attributes: { role: 'table' },
+        interactive: false,
+      }),
+      element({
+        page: pageUrl,
+        elementId: 'UI-BTN',
+        elementType: 'button',
+        tag: 'button',
+        locator: '#save',
+        accessibleName: 'Save',
+        evidence: 'button / role=button',
+        interactive: true,
+      }),
+      element({
+        page: pageUrl,
+        elementId: 'UI-DIVBTN',
+        elementType: 'interactive',
+        tag: 'div',
+        locator: '#fake-button',
+        accessibleName: 'Open menu',
+        evidence: 'div / role=button',
+        attributes: { role: 'button' },
+        interactive: false,
+      }),
+    ]),
+    safety
+  );
+
+  const focusFor = (id: string) => checks.filter((c) => c.targetElementId === id && c.kind === 'keyboard-focus');
+  assert.equal(focusFor('UI-CARD').length, 0, 'role in evidence text alone must not plan keyboard-focus');
+  assert.equal(focusFor('UI-TABLE').length, 0, 'role=table is not an interactive role');
+  assert.equal(focusFor('UI-BTN').length, 1, 'interactive button gets keyboard-focus');
+  assert.equal(focusFor('UI-DIVBTN').length, 1, 'role=button attribute gets keyboard-focus');
+});
