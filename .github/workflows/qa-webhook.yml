@@ -1,0 +1,40 @@
+name: QA webhook and manual run
+
+# repository_dispatch and workflow_dispatch only. Does not replace PR smoke or scheduled regression.
+# The command must be one of the allowlisted npm scripts. An unknown command exits 2.
+
+on:
+  repository_dispatch:
+    types: [qa-run]
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Allowlisted command, for example npm run test:smoke
+        required: true
+        type: string
+        default: npm run test:smoke
+      post_deploy:
+        description: Set true only for authorized post-deployment verification
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - name: Write the CI plan
+        env:
+          QA_CI_TRIGGER: ${{ github.event_name == 'repository_dispatch' && 'webhook' || 'manual' }}
+          QA_CI_COMMAND: ${{ github.event.client_payload.command || inputs.command }}
+          QA_CI_POST_DEPLOY: ${{ inputs.post_deploy && 'true' || 'false' }}
+        run: npx tsx scripts/ci/write-plan.ts

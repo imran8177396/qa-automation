@@ -1,0 +1,48 @@
+import { loadConfig } from './lib/load-config';
+import { PATHS } from './lib/paths';
+import { logError, logStep, logSuccess, logWarn } from './lib/logger';
+import { resolveSafetyConfig } from './core/safety-policy';
+import { writePlannedUiChecks } from './planning/write-planned-checks';
+import { readJsonIfExists } from './discovery/write-json';
+import { runPlaywright } from './runners/playwright';
+import { printCoverageSummary, runCoverage } from './coverage/run-coverage';
+import { ensureLoopbackFixtureForUrl } from './lib/ensure-loopback-fixture';
+import type { PageMap } from './discovery/page-map';
+import type { UiInventory } from './discovery/ui-scan';
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const pageMap = readJsonIfExists<PageMap>(PATHS.pageMapFile);
+  const ui = readJsonIfExists<UiInventory>(PATHS.uiInventoryFile);
+
+  if (!pageMap || !ui) {
+    throw new Error('Discovery inventories not found. Run `npm run discover -- <url>` first.');
+  }
+
+  logStep('Planning applicable UI checks from discovery');
+  const checks = writePlannedUiChecks(pageMap, ui, resolveSafetyConfig(config.safety));
+
+  const planned = checks.filter((check) => check.status === 'PLANNED').length;
+  const gated = checks.length - planned;
+  logSuccess(`Planned ${checks.length} check(s) — ${planned} runnable, ${gated} not executed (safety/config/blocked)`);
+
+  await ensureLoopbackFixtureForUrl(pageMap.seedUrl, { persist: true });
+  logStep('Executing generated UI checks');
+  const playwrightPassed = await runPlaywright(config, { suiteName: 'generated-check', grep: '@generated' });
+
+  if (playwrightPassed) logSuccess('Generated UI checks passed');
+  else logError('Generated UI checks reported failures — see Playwright results (not hidden)');
+
+  logStep('Updating coverage from execution evidence');
+  const report = runCoverage();
+  printCoverageSummary(report);
+
+  if (!playwrightPassed) process.exit(1);
+}
+
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

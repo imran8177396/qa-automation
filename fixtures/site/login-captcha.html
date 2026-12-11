@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Fixture Site — Login with CAPTCHA</title>
+  <link rel="stylesheet" href="/fixture.css" />
+</head>
+<body>
+  <main>
+    <h1>Sign in</h1>
+    <p>Please verify you are human before signing in.</p>
+    <div class="g-recaptcha" data-sitekey="fixture-test-key-not-real"></div>
+    <form id="login-form">
+      <label for="user">Username</label>
+      <input id="user" name="username" type="text" data-test="username" />
+
+      <label for="pass">Password</label>
+      <input id="pass" name="password" type="password" data-test="password" />
+
+      <button type="submit" data-test="login-button">Login</button>
+    </form>
+  </main>
+  <script>
+    document.getElementById('login-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      alert('Submit blocked in fixture — CAPTCHA must be completed manually.');
+    });
+  </script>
+</body>
+</html>

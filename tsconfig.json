@@ -7,7 +7,28 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "rootDir": "."
+    "forceConsistentCasingInFileNames": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnusedLabels": false,
+    "rootDir": ".",
+    "types": ["node"]
   },
-  "include": ["scripts/**/*.ts", "npm-docs/**/*.ts", "playwright.config.ts", "tests/**/*.ts", "pages/**/*.ts", "utils/**/*.ts", "fixtures/**/*.ts"]
+  "include": [
+    "scripts/**/*.ts",
+    "npm-docs/**/*.ts",
+    "playwright.config.ts",
+    "playwright.visual.config.ts",
+    "playwright.responsive.config.ts",
+    "playwright.accessibility.config.ts",
+    "playwright.workflows.config.ts",
+    "playwright.performance.config.ts",
+    "tests/**/*.ts",
+    "pages/**/*.ts",
+    "components/**/*.ts",
+    "utils/**/*.ts",
+    "fixtures/**/*.ts",
+    "config/**/*.ts"
+  ]
 }

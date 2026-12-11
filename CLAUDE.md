@@ -1,0 +1,12 @@
+﻿# Working rules for this repo
+- Only change what the current task asks. No refactors or renames outside scope.
+- Before editing, show a plan: files to change and why. Wait for my approval.
+- If you find an issue outside the task, report it. Do not fix it.
+- One commit per task. After each commit run `npx tsc --noEmit` and `npm run test:unit` and state the failing test count.
+- Stop if a test that passed before fails. Never weaken or delete a test to make it pass.
+- Never fabricate results. A check that did not run is NOT_RUN, never PASS or FAIL.
+- Do not change any number (pass rate, counts) unless the task says so.
+- Do not touch classification files (scripts/failures/*) or responsive files unless the task names them.
+- Do not run the full qa:all or responsive suites. I run those myself.
+- Never read or print .env, playwright/.auth, or any credentials.
+- When running tests that write reports, back up reports/ first and restore it after.

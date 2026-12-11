@@ -1,0 +1,80 @@
+---
+description: Professional technical SEO QA — observable signals only, not rankings
+globs: scripts/seo/**,scripts/run-seo.ts,qa.config.json,scripts/lib/qa-report/master-report-model.ts
+alwaysApply: false
+---
+
+# SEO QA
+
+Apply when editing `scripts/seo/`, `scripts/run-seo.ts`, the `seo` section of `qa.config.json`, or the SEO section of the master report.
+
+`npm run test:seo -- --url "<WEBSITE_URL>"` and `npm run qa:all -- --url "<WEBSITE_URL>"` must work for any site. Do not hard-code a website. URL order is the shared resolver: CLI `--url`, then `QA_WEBSITE_URL`, then `qa.config.json`.
+
+## Flow
+
+DISCOVER → INVENTORY → CLASSIFY → VALIDATE → SCORE → EVIDENCE → REPORT → RETEST.
+
+Reuse discovery, Playwright, the performance engine, accessibility, content, failure analysis, and retest. Do not start a second crawler, a second accessibility runner, or a second report history.
+
+The crawl is bounded: same-origin, `seo.maxPages` (default 20, hard cap 50), timeouts, no unbounded spider.
+
+## Knowledge source policy
+
+For implementation decisions, prefer current Google Search Central documentation and primary standards (WHATWG/HTML, the Google robots.txt specification, schema.org for structured-data types). Do not encode outdated SEO myths as hard rules.
+
+Every finding stores `findingType` and `sourceBasis` on the case, on `reports/seo` JSON, and in the master report SEO tables. Types:
+
+- **HARD TECHNICAL REQUIREMENT** — verifiable breakage (invalid JSON-LD, unresolvable or insecure canonical, 5xx, unparseable robots.txt when the file exists, invalid sitemap when a sitemap exists, public HTTP). These can FAIL.
+- **BEST PRACTICE** — missing title, meta description, H1 on a content page, or alt on an informational image. Record as WARNING, not as a critical ranking failure.
+- **OBSERVATION** — title/description length, multiple H1s, missing Open Graph, missing sitemap or robots.txt, decorative empty alt. Observations are not failures and are not scored as failures.
+- **RECOMMENDATION** — emitted only from a real hard or best-practice finding, with a short source basis. No generic SEO advice.
+
+These are not absolute ranking laws and must not be automatic FAIL/CRITICAL defects: exact title or meta description character limits, exactly one H1, a fixed keyword count or density, a fixed internal-link count, a perfect Lighthouse score, structured data as a guaranteed rich result, or sitemap, canonical, or robots.txt as guaranteed indexing.
+
+## What this is
+
+Observable technical and search-quality signals only.
+
+Do not:
+
+- Claim rankings, "will rank #1", "SEO is perfect", or Google index status without Search Console
+- Treat every non-200 as a defect
+- Require a sitemap for every site
+- Require exactly one H1
+- Fail empty alt on decorative images
+- Force Product schema on non-product pages
+- Run hreflang unless multilingual behavior is discovered or `seo.international` is set
+- Treat Open Graph or Twitter gaps as critical failures
+- Classify automation, network, or environment failures as SEO defects
+- Mark BLOCKED, UNKNOWN, NOT_TESTED, or REQUIRES_REVIEW as PASS
+- Claim 100% coverage when checks were not executed
+- Hide a critical failure behind a category score
+- Reuse evidence from a previous execution
+- Delete original failure evidence on retest
+
+Indexability statuses: INDEXABLE, NON_INDEXABLE, BLOCKED, CONFLICTING_SIGNALS, REQUIRES_REVIEW, UNKNOWN. Crawlability is separate.
+
+Severities: CRITICAL, HIGH, MEDIUM, LOW, INFO.
+
+Failure classes: APPLICATION, SEO IMPLEMENTATION, CONTENT, CONFIGURATION, ENVIRONMENT, NETWORK, TEST AUTOMATION, EXTERNAL DEPENDENCY, UNKNOWN.
+
+Use NOT TESTED, BLOCKED, UNKNOWN, REQUIRES CONFIGURATION, or REQUIRES MANUAL REVIEW instead of guessing.
+
+## Safe limitations (always state)
+
+Google index without Search Console, rankings, Googlebot behavior, manual quality, factual accuracy, search volume, competitors, spam policy, and guaranteed rich results cannot be verified. JavaScript comparisons are browser-based evidence.
+
+## Reports
+
+`reports/seo/` holds this run's summary, cases, scores, inventory, coverage, evidence, and `report-sections.json`.
+
+The SEO section of `MASTER-QA-REPORT.html` has 27 subsections from Executive Summary through Recommendations. `MASTER-QA-REPORT.json` includes the normalized SEO result when `reports/seo/engine.json` exists. Recommendations cite findings from this run only.
+
+## Execution
+
+```bash
+npm run test:seo -- --url "<WEBSITE_URL>"
+npm run qa:all -- --url "<WEBSITE_URL>"
+```
+
+After implementation, run `npm run typecheck` and `npm run test:seo` against a supplied URL. Fix actual errors. Do not merely say "looks good."

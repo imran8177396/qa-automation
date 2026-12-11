@@ -1,0 +1,21 @@
+{
+  "terminal.integrated.env.windows": {
+    "npm_config_devdir": null,
+    "NPM_CONFIG_DEVDIR": null
+  },
+  "cSpell.words": [
+    "jmeter",
+    "JMeter",
+    "playwright",
+    "Playwright",
+    "postman",
+    "Postman",
+    "headless",
+    "typecheck",
+    "herokuapp",
+    "docx",
+    "jmx",
+    "jtl",
+    "mdc"
+  ]
+}

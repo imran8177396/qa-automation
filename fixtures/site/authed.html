@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Fixture Site — Inventory</title>
+  <link rel="stylesheet" href="/fixture.css" />
+</head>
+<body>
+  <header>
+    <nav aria-label="Primary">
+      <a href="/authed.html">Inventory</a>
+      <a href="/cart.html">Cart</a>
+      <a href="#" id="logout">Logout</a>
+    </nav>
+  </header>
+  <main>
+    <h1>Products</h1>
+    <label for="sort">Sort</label>
+    <select id="sort" data-test="product-sort-container" name="sort">
+      <option>Name (A to Z)</option>
+      <option>Name (Z to A)</option>
+    </select>
+    <ul>
+      <li><a href="/item.html?id=1">Backpack</a></li>
+    </ul>
+    <button type="button">Add to cart</button>
+  </main>
+  <script>
+    (function () {
+      function hasSession() {
+        return document.cookie.split(';').some(function (row) {
+          var part = row.trim();
+          if (part.indexOf('qa_fixture_session=') !== 0) return false;
+          return part.slice('qa_fixture_session='.length) === '1';
+        });
+      }
+      if (!hasSession() && !/login/i.test(window.location.pathname)) {
+        window.location.href = '/login.html';
+        return;
+      }
+      var logout = document.getElementById('logout');
+      if (logout) {
+        logout.addEventListener('click', function (event) {
+          event.preventDefault();
+          document.cookie = 'qa_fixture_session=; Max-Age=0; path=/';
+          window.location.href = '/login.html';
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

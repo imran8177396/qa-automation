@@ -1,0 +1,52 @@
+{
+  "$comment": "Rule → severity + one-line fix for the master report's Recommended Actions. Severity is High, Medium, or Low only. Rules not listed here get no fix line (the defect is listed as 'no rule-based fix'); areaDefaults only supply severity.",
+  "rules": {
+    "content-security-policy": { "severity": "High", "fix": "Add a Content-Security-Policy response header (start with default-src 'self' and allow only the origins the page needs)." },
+    "strict-transport-security": { "severity": "High", "fix": "Add the header Strict-Transport-Security: max-age=31536000; includeSubDomains." },
+    "x-content-type-options": { "severity": "Medium", "fix": "Add the header X-Content-Type-Options: nosniff." },
+    "clickjacking": { "severity": "Medium", "fix": "Add Content-Security-Policy: frame-ancestors 'self' (or X-Frame-Options: SAMEORIGIN)." },
+    "referrer-policy": { "severity": "Low", "fix": "Add the header Referrer-Policy: strict-origin-when-cross-origin." },
+    "permissions-policy": { "severity": "Low", "fix": "Add a Permissions-Policy header that disables features the site does not use (e.g. camera=(), microphone=(), geolocation=())." },
+
+    "axe:color-contrast": { "severity": "High", "fix": "Increase text/background contrast to at least 4.5:1 (3:1 for large text)." },
+    "axe:link-name": { "severity": "High", "fix": "Add visible link text or an aria-label to each link." },
+    "axe:button-name": { "severity": "High", "fix": "Add visible button text or an aria-label to each button." },
+    "axe:image-alt": { "severity": "High", "fix": "Add alt text to informative images; use alt=\"\" on decorative ones." },
+    "axe:label": { "severity": "High", "fix": "Associate a <label for> or aria-label with each form control." },
+    "axe:select-name": { "severity": "High", "fix": "Add a <label for> or aria-label to each <select>." },
+    "axe:heading-order": { "severity": "Medium", "fix": "Use heading levels in order (no skipped levels, e.g. h2 → h3, not h2 → h5)." },
+    "axe:page-has-heading-one": { "severity": "Medium", "fix": "Add one h1 that names the page." },
+    "axe:landmark-one-main": { "severity": "Medium", "fix": "Wrap the primary page content in exactly one <main> element." },
+    "axe:region": { "severity": "Low", "fix": "Place all content inside landmarks (header, nav, main, footer)." },
+    "axe:landmark-unique": { "severity": "Low", "fix": "Give each repeated landmark of the same role a unique aria-label." },
+
+    "keyboard-tab-order": { "severity": "High", "fix": "Remove hidden or off-screen elements from the tab order (tabindex=\"-1\", or hide them with display:none) so every Tab stop is visible." },
+    "touch-target": { "severity": "Medium", "fix": "Make tap targets at least 24×24 CSS px (add padding or min-height/min-width)." },
+    "form-label": { "severity": "High", "fix": "Associate a <label for> or aria-label with each form control." },
+    "landmark-main": { "severity": "Medium", "fix": "Wrap the primary page content in exactly one <main> element." },
+    "heading-structure": { "severity": "Medium", "fix": "Add one h1 that names the page and nest the other headings under it." },
+
+    "missing-alt": { "severity": "Medium", "fix": "Add alt text to informative images; use alt=\"\" on decorative ones." },
+    "npm-audit-advisory": { "severity": "Medium", "fix": "Upgrade the affected package to the patched version (npm audit fix), then re-run npm audit." }
+  },
+  "messagePatterns": [
+    { "match": "rel must include noopener", "rule": "external-link-rel", "severity": "Low", "fix": "Add rel=\"noopener noreferrer\" to links that open in a new tab (target=\"_blank\")." },
+    { "match": "snapshot doesn't exist", "rule": "visual-baseline-missing", "severity": "Low", "fix": "Automation fix: review the pages, then create baselines with npm run test:visual -- --update-snapshots." }
+  ],
+  "areaDefaults": {
+    "Security": "Medium",
+    "Accessibility": "Medium",
+    "Functional": "Medium",
+    "Cross-Browser": "Medium",
+    "API": "Medium",
+    "Workflow": "Medium",
+    "Performance": "Medium",
+    "Responsive": "Low",
+    "Visual": "Low",
+    "SEO": "Low",
+    "Content": "Low",
+    "Coverage": "Low",
+    "Quality gate": "Low",
+    "default": "Medium"
+  }
+}
